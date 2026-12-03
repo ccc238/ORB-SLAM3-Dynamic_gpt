@@ -7,6 +7,8 @@
 #include <iostream>
 #include <set>
 #include <limits>
+#include <cstdlib>
+#include <fstream>
 using namespace ORB_SLAM3;
 static void Check(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
 
@@ -68,6 +70,120 @@ int main() {
             result.rawR3DMedian>.09,"Trustworthy large motion was filtered out");
         const auto staticResult=process(FrameInput(1,false));
         Check(staticResult.geometryDecision==GEOM_STATIC_CANDIDATE,"Valid static evidence rejected");
+        // Moderate coherent displacement passes both median gates but has
+        // no points above 3.5 sigma. Exercise the real geometry pipeline.
+        auto moderate = current;
+        for (auto& feature : moderate.persons[0].features) feature.keypoint.pt.x -= 3.75f;
+        auto gateConfig = config;
+        gateConfig.rawStaticThreshold = .018f;
+        gateConfig.normStaticThreshold = .10f;
+        gateConfig.normMovingThreshold = .40f;
+        gateConfig.highRatioStaticThreshold = .06f;
+        gateConfig.highRatioMovingThreshold = .10f;
+        auto withConfig = [&](B2Config c, const B2CandidateFrame& input, bool pose=true) {
+            B2MotionEvidence p(c); p.SetCameraCalibration(K);
+            return p.Process(&previous,input,Sophus::SE3f(),pose).persons.front();
+        };
+        auto vetoed = withConfig(gateConfig, moderate);
+        Check(vetoed.geometryDecision == GEOM_UNCERTAIN && vetoed.movingFraction == 0 &&
+              vetoed.rawR3DMedian > .02f && vetoed.normalizedR3DMedian > .40f,
+              "Moderate motion fixture must isolate high-ratio veto");
+        auto noVeto = gateConfig; noVeto.useHighRatioMovingGate = false;
+        Check(withConfig(noVeto, moderate).geometryDecision == GEOM_MOVING_CANDIDATE,
+              "Moving ratio ablation failed to admit median-supported motion");
+        Check(withConfig(noVeto, FrameInput(1,false)).geometryDecision == GEOM_STATIC_CANDIDATE,
+              "Moving ratio ablation changed the static rule");
+        Check(withConfig(noVeto, moderate, false).geometryFailureReason == POSE_WEAK,
+              "Moving ratio ablation bypassed pose reliability");
+        auto blocked = moderate; blocked.persons[0].association.allowGeometryPair = false;
+        Check(withConfig(noVeto, blocked).geometryDecision == GEOM_UNRELIABLE,
+              "Moving ratio ablation bypassed identity reliability");
+        auto fewer = moderate; fewer.persons[0].features.resize(5);
+        Check(withConfig(noVeto, fewer).geometryDecision == GEOM_UNRELIABLE,
+              "Moving ratio ablation bypassed sample sufficiency");
+        auto noBackground = moderate; noBackground.backgroundObservations.clear();
+        Check(withConfig(noVeto, noBackground).geometryFailureReason == INSUFFICIENT_BACKGROUND_REFERENCE,
+              "Moving ratio ablation bypassed background reference reliability");
+        auto pointCutoff = gateConfig; pointCutoff.highResidualNormThreshold = 2.f;
+        Check(withConfig(pointCutoff, moderate).geometryDecision == GEOM_MOVING_CANDIDATE,
+              "Independent point cutoff did not change measured high ratio");
+        // Synthetic thresholds exercise routing only; never use these as a calibration.
+        auto aucConfig=config;aucConfig.geometryDecisionMethod="depth_matched_auc";
+        aucConfig.auc.staticAuc=.6;aucConfig.auc.movingAuc=.9;
+        aucConfig.auc.staticDelta=.001;aucConfig.auc.movingDelta=.02;
+        B2MotionEvidence aucProcessor(aucConfig);aucProcessor.SetCameraCalibration(K);
+        auto aucProcess=[&](const B2CandidateFrame& c,bool reliable=true){
+            return aucProcessor.Process(&previous,c,Sophus::SE3f(),reliable).persons.front();};
+        auto aucMoving=aucProcess(current);
+        Check(aucMoving.geometryDecision==GEOM_MOVING_CANDIDATE && aucMoving.auc.auc>.99 &&
+            aucMoving.auc.delta>.09,"AUC large motion not routed to B3/B4 evidence");
+        Check(aucProcess(FrameInput(1,false)).geometryDecision==GEOM_STATIC_CANDIDATE,"AUC static ties rejected");
+        auto unmatchedDepth=current;for(auto& o:unmatchedDepth.backgroundObservations)o.depthMeters=4;
+        Check(aucProcess(unmatchedDepth).geometryDecision==GEOM_UNRELIABLE,"Unmatched depths accepted");
+        Check(aucProcess(current,false).geometryFailureReason==POSE_WEAK,"AUC bypassed pose gate");
+        auto shadowConfig=aucConfig;shadowConfig.geometryDecisionMethod="background_mad";shadowConfig.auc.enable=true;
+        B2MotionEvidence shadow(shadowConfig);shadow.SetCameraCalibration(K);
+        Check(shadow.Process(&previous,current,Sophus::SE3f(),true).persons.front().geometryDecision==result.geometryDecision,
+            "AUC shadow changed applied decision");
+        auto missingCalibration=aucConfig;missingCalibration.auc.staticAuc=-1;
+        bool calibrationRejected=false;
+        try { B2MotionEvidence uncalibrated(missingCalibration); }
+        catch(const std::runtime_error&){calibrationRejected=true;}
+        Check(calibrationRejected,"Uncalibrated AUC enabled");
+        auto uncalibratedShadow=shadowConfig;uncalibratedShadow.auc.staticAuc=-1;
+        B2MotionEvidence collector(uncalibratedShadow);collector.SetCameraCalibration(K);
+        const auto collected=collector.Process(&previous,current,Sophus::SE3f(),true).persons.front();
+        Check(collected.geometryDecision==result.geometryDecision && collected.aucDecision==GEOM_NOT_EVALUATED &&
+            collected.auc.reliable,"Uncalibrated shadow should collect without changing decisions");
+        char csvParent[]="/tmp/b2_auc_csv_XXXXXX";
+        Check(mkdtemp(csvParent)!=nullptr,"Cannot create CSV fixture directory");
+        auto csvConfig=aucConfig;csvConfig.saveCsv=true;csvConfig.csvOutputParent=csvParent;
+        B2MotionEvidence csvProcessor(csvConfig);csvProcessor.SetCameraCalibration(K);
+        csvProcessor.Process(&previous,current,Sophus::SE3f(),true);
+        auto checkCsv=[&](const char* name,int expectedRows){
+            std::ifstream file(csvProcessor.CsvOutputDirectory()+"/"+name);
+            std::string line;Check(bool(std::getline(file,line)),"Missing CSV header");
+            const auto columns=std::count(line.begin(),line.end(),',');int rows=0;
+            while(std::getline(file,line)) {
+                Check(std::count(line.begin(),line.end(),',')==columns,"CSV column alignment");++rows;
+            }
+            Check(rows==expectedRows,"CSV row count");
+        };
+        checkCsv("b2_instance_evidence.csv",1);
+        checkCsv("b2_candidate_features.csv",12);
+        checkCsv("b2_background_residuals.csv",60);
+        const std::string configPath=std::string(csvParent)+"/config.yaml";
+        auto loadConfig=[&](const std::string& extra){
+            { std::ofstream file(configPath);file<<"%YAML:1.0\nYolo.Enable: 0\nB2.Enable: 0\n"<<extra; }
+            DynamicDetector detector(configPath);return detector.B2();
+        };
+        Check(loadConfig("").geometryDecisionMethod=="background_mad","Legacy config default changed");
+        Check(loadConfig("").useHighRatioMovingGate, "High ratio gate must default to enabled");
+        Check(loadConfig("B2.Geometry.Decision.MovingThreshold: 2.8\n").highResidualNormThreshold == 2.8f,
+              "Legacy point cutoff fallback changed");
+        auto independent = loadConfig("B2.Geometry.HighResidualNormThreshold: 1.5\n"
+                                      "B2.Geometry.UseHighRatioMovingGate: 0\n");
+        Check(independent.highResidualNormThreshold == 1.5f && !independent.useHighRatioMovingGate &&
+              independent.normMovingThreshold == 3.5f,
+              "New options must not change instance median threshold");
+        for (const std::string& invalid : {std::string("-1"), std::string(".Nan")}) {
+            bool rejected = false;
+            try { loadConfig("B2.Geometry.HighResidualNormThreshold: " + invalid + "\n"); }
+            catch(const std::runtime_error&) { rejected = true; }
+            Check(rejected, "Invalid independent point cutoff accepted");
+        }
+        bool missingThresholds=false;
+        try { loadConfig("B2.Geometry.Decision.Method: depth_matched_auc\n"); }
+        catch(const std::runtime_error&) {missingThresholds=true;}
+        Check(missingThresholds,"YAML allowed uncalibrated AUC");
+        const std::string calibratedYaml="B2.Geometry.Decision.Method: depth_matched_auc\n"
+            "B2.Geometry.AUC.StaticThreshold: 0.6\nB2.Geometry.AUC.MovingThreshold: 0.9\n"
+            "B2.Geometry.AUC.StaticDeltaMeters: 0.001\nB2.Geometry.AUC.MovingDeltaMeters: 0.02\n";
+        Check(loadConfig(calibratedYaml).auc.Calibrated(),"Calibrated AUC YAML not loaded");
+        bool invalidMatching=false;
+        try { loadConfig(calibratedYaml+"B2.Geometry.AUC.MinCoverage: 1.1\n"); }
+        catch(const std::runtime_error&) {invalidMatching=true;}
+        Check(invalidMatching,"Invalid YAML depth coverage accepted");
         auto edge=current;edge.persons[0].features[0].nearDepthEdge=true;
         auto edgeResult=process(edge);
         Check(edgeResult.validGeometryCount==11 && edgeResult.depthEdgeCount==1,"Depth edge entered geometry");
@@ -141,6 +257,15 @@ int main() {
 
         B4Config b4config;B4TemporalStateMachine b4(b4config);B3Fusion fusion(true,true);
         SemanticInstance sem;sem.classId=0;sem.className="person";sem.instanceId=0;sem.trackId=10;
+        B4TemporalStateMachine aucTemporal(b4config);
+        const auto aucFusion=fusion.Fuse(sem,&aucMoving);
+        Check(aucFusion.geometry_reliable && aucFusion.geometry_state==GEOMETRY_STATE_MOVING_CANDIDATE,
+            "AUC moving evidence lost in B3");
+        for(int i=0;i<b4config.dynamicEnterCount;++i) {
+            const auto state=aucTemporal.Process(i,i/30.,{aucFusion},400).front().state;
+            Check(state==(i+1<b4config.dynamicEnterCount ? B4MotionState::PENDING : B4MotionState::DYNAMIC),
+                "AUC evidence bypassed or failed B4 P-to-D timing");
+        }
         auto reliableStatic=fusion.Fuse(sem,&staticResult);
         for(int i=0;i<6;++i)b4.Process(i,i/30.,{reliableStatic},400);
         auto unreliable=fusion.Fuse(sem,&sparseResult);

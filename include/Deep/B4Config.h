@@ -17,6 +17,9 @@ struct B4Config {
     int staticEnterCount = 6;
     int dynamicRecoveryCount = 10;
     int trackTTL = 15;
+    // Opt in per experiment: sufficient but ambiguous geometry revokes S.
+    // Measurement failures still use the acquisition-time expiry policy.
+    bool revokeStaticOnAmbiguous = false;
     bool evidenceExpiryEnable = true;
     double maxEvidenceGapSeconds = 0.20;
     double maxStaticAgeSeconds = 0.30;

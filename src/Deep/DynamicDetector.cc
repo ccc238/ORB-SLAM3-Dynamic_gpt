@@ -70,8 +70,11 @@ void ValidateB2(const B2Config& b2) {
         throw std::runtime_error("B2.Geometry evidence thresholds are invalid");
     if (b2.backgroundExclusionDilateRadius < 0)
         throw std::runtime_error("B2.Geometry.BackgroundExclusionDilateRadius must be >= 0");
-    if (b2.geometryDecisionMethod != "background_mad")
-        throw std::runtime_error("B2.Geometry.Decision.Method must be background_mad");
+    if (b2.geometryDecisionMethod != "background_mad" && b2.geometryDecisionMethod != "depth_matched_auc")
+        throw std::runtime_error("B2.Geometry.Decision.Method must be background_mad or depth_matched_auc");
+    ValidateDepthMatchedAuc(b2.auc);
+    if (b2.geometryDecisionMethod == "depth_matched_auc" && !b2.auc.Calibrated())
+        throw std::runtime_error("depth_matched_auc requires calibrated B2.Geometry.AUC thresholds");
     if (b2.depthBinMeters <= 0.f || b2.minSamplesPerBin <= 0 ||
         b2.minBackgroundSamples <= 0 || b2.sigmaFloorMeters <= 0.f ||
         !std::isfinite(b2.rawMovingThreshold) || b2.rawMovingThreshold < 0.f ||
@@ -355,6 +358,22 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
     b2_.geometryDecisionEnable = Flag(fs,"B2.Geometry.Decision.Enable",false);
     if (!fs["B2.Geometry.Decision.Method"].empty())
         b2_.geometryDecisionMethod = std::string(fs["B2.Geometry.Decision.Method"]);
+    b2_.auc.enable = Flag(fs,"B2.Geometry.AUC.Enable",false) || b2_.geometryDecisionMethod == "depth_matched_auc";
+    b2_.auc.maxDepthDifference = Number(fs,"B2.Geometry.AUC.MaxDepthDifferenceMeters",.10);
+    b2_.auc.minLocalBackground = Integer(fs,"B2.Geometry.AUC.MinLocalBackground",10);
+    b2_.auc.minCoverage = Number(fs,"B2.Geometry.AUC.MinCoverage",.90);
+    b2_.auc.minEffectiveBackground = Number(fs,"B2.Geometry.AUC.MinEffectiveBackground",10);
+    b2_.auc.staticAuc = Number(fs,"B2.Geometry.AUC.StaticThreshold",-1);
+    b2_.auc.movingAuc = Number(fs,"B2.Geometry.AUC.MovingThreshold",-1);
+    b2_.auc.staticDelta = Number(fs,"B2.Geometry.AUC.StaticDeltaMeters",-1);
+    b2_.auc.movingDelta = Number(fs,"B2.Geometry.AUC.MovingDeltaMeters",-1);
+    const char* aucThresholdKeys[] = {"B2.Geometry.AUC.StaticThreshold", "B2.Geometry.AUC.MovingThreshold",
+        "B2.Geometry.AUC.StaticDeltaMeters", "B2.Geometry.AUC.MovingDeltaMeters"};
+    int aucThresholdCount=0;
+    for (const char* key:aucThresholdKeys) aucThresholdCount+=!fs[key].empty();
+    if ((aucThresholdCount && (aucThresholdCount!=4 || !b2_.auc.Calibrated())) ||
+        (b2_.geometryDecisionMethod=="depth_matched_auc" && aucThresholdCount!=4))
+        throw std::runtime_error("B2.Geometry.AUC requires all four calibrated, separated thresholds");
     b2_.depthBinMeters = Number(fs,"B2.Geometry.Decision.DepthBinMeters",0.50f);
     b2_.minSamplesPerBin = Integer(fs,"B2.Geometry.Decision.MinSamplesPerBin",30);
     b2_.minBackgroundSamples = Integer(fs,"B2.Geometry.Decision.MinBackgroundSamples",50);
@@ -374,7 +393,9 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
                                      Number(fs,"B2.Geometry.Decision.StaticThreshold",2.0f));
     b2_.highRatioStaticThreshold = Number(fs,"B2.Geometry.HighRatioStaticThreshold",
                                           Number(fs,"B2.Geometry.Decision.MaxStaticFraction",0.20f));
-    b2_.highResidualNormThreshold = Number(fs,"B2.Geometry.Decision.MovingThreshold",3.5f);
+    b2_.highResidualNormThreshold = Number(fs,"B2.Geometry.HighResidualNormThreshold",
+        Number(fs,"B2.Geometry.Decision.MovingThreshold",3.5f));
+    b2_.useHighRatioMovingGate = Flag(fs,"B2.Geometry.UseHighRatioMovingGate",true);
     const char* zoneKeys[] = {"B2.Geometry.RawMovingThreshold", "B2.Geometry.NormMovingThreshold",
         "B2.Geometry.HighRatioMovingThreshold", "B2.Geometry.RawStaticThreshold",
         "B2.Geometry.NormStaticThreshold", "B2.Geometry.HighRatioStaticThreshold"};
@@ -388,7 +409,8 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
                                  "set all six B2.Geometry.*Threshold keys");
     if (hasZoneKeys)
         std::cout << "[B2 CONFIG] New Geometry.*Threshold keys override legacy instance gates; "
-                     "Decision.MovingThreshold still defines the point-level high_ratio cutoff." << std::endl;
+                     "HighResidualNormThreshold defines the point-level high_ratio cutoff "
+                     "(fallback: Decision.MovingThreshold)." << std::endl;
     b2_.debugEnable = Flag(fs,"B2.Debug.Enable",true);
     b2_.saveCsv = Flag(fs,"B2.Debug.SaveCsv",true);
     b2_.saveFeatureCsv = Flag(fs,"B2.Debug.SaveFeatureCsv",true);
@@ -420,6 +442,7 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
     b4_.staticEnterCount = Integer(fs,"B4.StaticEnterCount",6);
     b4_.dynamicRecoveryCount = Integer(fs,"B4.DynamicRecoveryCount",10);
     b4_.trackTTL = Integer(fs,"B4.TrackTTL",15);
+    b4_.revokeStaticOnAmbiguous = Flag(fs,"B4.RevokeStaticOnAmbiguous",false);
     b4_.evidenceExpiryEnable = Flag(fs,"B4.EvidenceExpiry.Enable",true);
     b4_.maxEvidenceGapSeconds = Seconds(fs,"B4.EvidenceExpiry.MaxGapSeconds",0.20);
     b4_.maxStaticAgeSeconds = Seconds(fs,"B4.EvidenceExpiry.MaxStaticAgeSeconds",0.30);
@@ -580,7 +603,8 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
               << " Geometry.RawStaticThreshold=" << b2_.rawStaticThreshold
               << " Geometry.NormStaticThreshold=" << b2_.normStaticThreshold
               << " Geometry.HighRatioStaticThreshold=" << b2_.highRatioStaticThreshold
-              << " HighRatio.PointNormCutoff=" << b2_.highResidualNormThreshold << std::endl
+              << " HighRatio.PointNormCutoff=" << b2_.highResidualNormThreshold
+              << " Geometry.UseHighRatioMovingGate=" << b2_.useHighRatioMovingGate << std::endl
               << "Debug.Enable=" << b2_.debugEnable
               << " Debug.SaveCsv=" << b2_.saveCsv
               << " Debug.SaveFeatureCsv=" << b2_.saveFeatureCsv
@@ -606,6 +630,7 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
               << " StaticEnterCount=" << b4_.staticEnterCount
               << " DynamicRecoveryCount=" << b4_.dynamicRecoveryCount
               << " TrackTTL=" << b4_.trackTTL << std::endl
+              << "RevokeStaticOnAmbiguous=" << b4_.revokeStaticOnAmbiguous << std::endl
               << "UseContinuousQuality=" << b4_.useContinuousQuality
               << " QualityMin=" << b4_.qualityMin << std::endl
               << "Track.MinMaskIoU=" << b4_.minMaskIoU

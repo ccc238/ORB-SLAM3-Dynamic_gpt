@@ -25,6 +25,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode', choices=['rgbd', 'stereo'], required=True)
     p.add_argument('--config', type=Path, required=True)
+    p.add_argument('--build-dir', type=Path, default=root/'build_yolo11',
+                   help='isolated build containing bin/ablation_sequence and lib/')
     p.add_argument('--sequence', type=Path, required=True)
     p.add_argument('--associations', type=Path, help='t_left path_left t_right path_right')
     p.add_argument('--output', type=Path, required=True, help='must not already exist')
@@ -34,7 +36,8 @@ def main():
     p.add_argument('--show-masks', action='store_true', help='live binary mask + person overlay; combine with --viewer for Current Frame and map; Q/Esc stops')
     p.add_argument('--no-pace', action='store_true', help='default: dataset timestamp pacing')
     args = p.parse_args()
-    executable = root/'build_yolo11/bin/ablation_sequence'
+    build_dir = args.build_dir.resolve(strict=True)
+    executable = build_dir/'bin/ablation_sequence'
     config = args.config.resolve(strict=True)
     sequence = args.sequence.resolve(strict=True)
     if not executable.is_file(): p.error(f'not built: {executable}')
@@ -91,7 +94,7 @@ def main():
         print(f'Live preview: focus a {targets} window; Q or Esc stops and saves the processed trajectory.',flush=True)
     environment = os.environ.copy()
     environment['LD_LIBRARY_PATH'] = ':'.join([
-        str(root/'build_yolo11/lib'),
+        str(build_dir/'lib'),
         str(root/'third_party_ort/onnxruntime-linux-x64-1.17.3/lib'),
         environment.get('LD_LIBRARY_PATH','')])
     with open(out/'run.log','w') as log:

@@ -44,9 +44,15 @@ R/E/P 均不大于静态阈值；其余为 UNCERTAIN。不可靠检查、B3/B4 �
 
 ## 保持 high_ratio 的含义
 
-`P = count(e_i >= point_cutoff) / valid_count`，点级 cutoff 继续读取
-`B2.Geometry.Decision.MovingThreshold`（默认 3.5）。这与离线标定的原始
-CSV 一致。新增 `NormMovingThreshold=0.40` 只作用于实例中位数 E，
+2026-11-27 新增显式点级配置 `B2.Geometry.HighResidualNormThreshold`，优先于下面的
+旧字段回退；新增 `B2.Geometry.UseHighRatioMovingGate`（默认 1）支持仅取消运动判定
+中的比例硬否决。统一配置仍开启比例门槛。详见
+[比例消融配置说明](../configs/b2_motion_gate/README.md)。
+
+`P = count(e_i >= point_cutoff) / valid_count`，点级 cutoff 优先读取
+`B2.Geometry.HighResidualNormThreshold`，缺失时回退到
+`B2.Geometry.Decision.MovingThreshold`（默认 3.5），因此旧配置与离线标定的原始
+CSV 保持一致。`NormMovingThreshold=0.40` 只作用于实例中位数 E，
 不会把点级 cutoff 一并降到 0.40。Viewer 高残差着色也使用此点级 cutoff。
 
 启动配置日志和 `b2_metadata.txt` 均记录六项生效值及点级 cutoff。

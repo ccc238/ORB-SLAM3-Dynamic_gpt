@@ -1,5 +1,13 @@
 # B4 evidence expiry (acquisition-time validity)
 
+The opt-in `B4.RevokeStaticOnAmbiguous` policy additionally distinguishes
+sufficient-but-ambiguous geometry from measurement failures. With this flag
+enabled, ambiguity revokes S immediately and clears static support without
+refreshing the reliable-evidence clock. The expiry rules below still apply;
+the historical short-freeze behavior applies to measurement failures and to
+configurations with the new flag disabled (its compatibility default).
+See [the motion diagnosis](INSTANCE_MOTION_DIAGNOSIS_20261127.md).
+
 ## Scope
 
 This change bounds the lifetime of B4 reliable-evidence counters and historical

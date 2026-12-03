@@ -106,3 +106,4 @@ b2_evidence_*/
 b3_fusion_summary_*.csv
 b4_state_summary_*.csv
 build_static_quality/
+build*/

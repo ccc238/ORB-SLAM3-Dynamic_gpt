@@ -17,6 +17,7 @@ const char* B4EvidenceTypeName(B4EvidenceType type) {
     switch (type) {
     case B4EvidenceType::RELIABLE_STATIC: return "RELIABLE_STATIC";
     case B4EvidenceType::RELIABLE_MOVING: return "RELIABLE_MOVING";
+    case B4EvidenceType::AMBIGUOUS: return "AMBIGUOUS";
     default: return "UNRELIABLE";
     }
 }
@@ -33,13 +34,15 @@ const char* RecommendedPolicy(B4MotionState state) {
 } // namespace
 
 B4EvidenceType B4TemporalStateMachine::ConvertB3ToB4Evidence(const B3FusionResult& b3) const {
-    if (!b3.fusion_reliable)
-        return B4EvidenceType::UNRELIABLE;
-
     // Legacy mode remains person-only. Multi-class mode additionally checks
     // the managed model ID: unselected objects cannot inherit action rights.
     if (mConfig.classes.multiClassEnable &&
         (!mConfig.classes.Contains(b3.semantic_class_id) || !b3.semantic_dynamic_prior))
+        return B4EvidenceType::UNRELIABLE;
+    if (mConfig.revokeStaticOnAmbiguous && b3.semantic_dynamic_prior &&
+        b3.geometry_state == GEOMETRY_STATE_UNCERTAIN)
+        return B4EvidenceType::AMBIGUOUS;
+    if (!b3.fusion_reliable)
         return B4EvidenceType::UNRELIABLE;
     if (b3.fusion_category == B3_SEM_DYNAMIC_GEOM_MOVING)
         return B4EvidenceType::RELIABLE_MOVING;
@@ -50,6 +53,21 @@ B4EvidenceType B4TemporalStateMachine::ConvertB3ToB4Evidence(const B3FusionResul
 
 void B4TemporalStateMachine::UpdateB4State(B4TrackState& track,
                                             B4EvidenceType evidence) const {
+    if (evidence == B4EvidenceType::AMBIGUOUS) {
+        ++track.unreliable_count;
+        // This is a measured departure from the static acceptance region,
+        // not proof of motion. Require fresh static confirmation afterwards.
+        track.static_count = 0;
+        track.recovery_count = 0;
+        if (track.state == B4MotionState::STATIC) {
+            track.state = B4MotionState::PENDING;
+            track.dynamic_count = 0;
+            track.transition_reason = "S_TO_P_AMBIGUOUS";
+        } else {
+            track.transition_reason = "AMBIGUOUS_RESET_STATIC_SUPPORT";
+        }
+        return;
+    }
     // Unreliable geometry is explicitly not negative evidence.  In
     // particular, it must not reset any of the reliable-evidence counters.
     if (evidence == B4EvidenceType::UNRELIABLE) {
@@ -244,7 +262,8 @@ std::vector<B4StateResult> B4TemporalStateMachine::Process(long frameId, double 
         }
         UpdateB4State(track, evidence);
         if(identityBlocked) track.transition_reason="IDENTITY_UNTRUSTED_FREEZE";
-        if (evidence != B4EvidenceType::UNRELIABLE) {
+        if (evidence == B4EvidenceType::RELIABLE_STATIC ||
+            evidence == B4EvidenceType::RELIABLE_MOVING) {
             track.hasReliableEvidence = true;
             track.lastReliableTimestamp = timestamp;
         }

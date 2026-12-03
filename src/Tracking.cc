@@ -2668,8 +2668,7 @@ void Tracking::UpdateDynamicLogs()
                       << " track=" << result.trackId
                       << " prev=" << B4MotionStateName(result.previousState)
                       << " curr=" << B4MotionStateName(result.state)
-                      << " evidence=" << (result.evidenceType == B4EvidenceType::RELIABLE_STATIC ? "STATIC" :
-                                             result.evidenceType == B4EvidenceType::RELIABLE_MOVING ? "MOVING" : "UNRELIABLE")
+                      << " evidence=" << B4EvidenceTypeName(result.evidenceType)
                       << " Ns=" << result.nStatic << " Nd=" << result.nDynamic
                       << " Nr=" << result.nRecovery
                       << " evidence_age_seconds=" << (std::isfinite(result.evidenceAgeSeconds) ?

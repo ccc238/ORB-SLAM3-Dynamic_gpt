@@ -205,6 +205,12 @@ const char* MatchReason(const B2CandidateMatch& match)
 B2MotionEvidence::B2MotionEvidence(const B2Config& config)
     : mConfig(config)
 {
+    if (mConfig.geometryDecisionMethod=="depth_matched_auc") {
+        mConfig.auc.enable=true;
+        if (!mConfig.auc.Calibrated())
+            throw std::runtime_error("depth_matched_auc requires calibrated AUC thresholds");
+    }
+    if (mConfig.auc.enable) ValidateDepthMatchedAuc(mConfig.auc);
     if (mConfig.saveCsv && (mConfig.saveFeatureCsv || mConfig.saveSummaryCsv))
         InitializeCsvOutput();
 }
@@ -227,6 +233,11 @@ void B2MotionEvidence::InitializeCsvOutput()
         mCandidateCsv.open(mCsvOutputDirectory + "/b2_candidate_features.csv");
     if (mConfig.saveSummaryCsv)
         mInstanceCsv.open(mCsvOutputDirectory + "/b2_instance_evidence.csv");
+    if (mConfig.auc.enable && mConfig.saveFeatureCsv) {
+        mBackgroundCsv.open(mCsvOutputDirectory + "/b2_background_residuals.csv");
+        if (!mBackgroundCsv) throw std::runtime_error("Cannot open B2 background residual CSV");
+        mBackgroundCsv << "frame_id,timestamp,map_point_id,depth_curr,r3d\n";
+    }
     std::ofstream metadata(mCsvOutputDirectory + "/b2_metadata.txt");
     if ((mConfig.saveFeatureCsv && !mCandidateCsv) ||
         (mConfig.saveSummaryCsv && !mInstanceCsv) || !metadata)
@@ -243,7 +254,16 @@ void B2MotionEvidence::InitializeCsvOutput()
                      << "class_id,depth_invalid_count,depth_edge_count,match_invalid_count,duplicate_match_count,"
                      << "association_invalid_count,numeric_invalid_count,pose_background_sample_count,"
                      << "background_reprojection_median_px,background_grid_coverage,pose_quality_reason,"
-                     << "geometry_reliable,evidence_update_blocked,quality_sampling_ms,reliability_enabled\n";
+                     << "geometry_reliable,evidence_update_blocked,quality_sampling_ms,reliability_enabled";
+    if (mConfig.saveSummaryCsv) {
+        if (mConfig.auc.enable)
+            mInstanceCsv << ",auc_3d,delta_3d_m,auc_coverage,auc_matched_count,auc_unique_background,"
+                "auc_effective_background,auc_reference_reliable,evidence_sufficient,legacy_geometry_state,"
+                "auc_geometry_state,auc_decision_reason,auc_calibrated,auc_static_threshold,auc_moving_threshold,"
+                "auc_static_delta_m,auc_moving_delta_m";
+        mInstanceCsv << ",moving_gates_evaluated,moving_raw_gate_pass,moving_norm_gate_pass,"
+                       "moving_high_ratio_gate_pass,moving_high_ratio_gate_enabled,high_ratio_point_norm_cutoff\n";
+    }
 #ifdef ORB_SLAM3_GIT_COMMIT
     metadata << "git_commit=" << ORB_SLAM3_GIT_COMMIT << '\n';
 #else
@@ -290,6 +310,8 @@ void B2MotionEvidence::InitializeCsvOutput()
              << "B2.Geometry.NormStaticThreshold=" << mConfig.normStaticThreshold << '\n'
              << "B2.Geometry.HighRatioStaticThreshold=" << mConfig.highRatioStaticThreshold << '\n'
              << "high_ratio_point_normalized_cutoff=" << mConfig.highResidualNormThreshold << '\n'
+             << "B2.Geometry.HighResidualNormThreshold=" << mConfig.highResidualNormThreshold << '\n'
+             << "B2.Geometry.UseHighRatioMovingGate=" << mConfig.useHighRatioMovingGate << '\n'
              << "B2.Debug.Enable=" << mConfig.debugEnable << '\n'
              << "B2.Debug.SaveCsv=" << mConfig.saveCsv << '\n'
              << "B2.Debug.SaveFeatureCsv=" << mConfig.saveFeatureCsv << '\n'
@@ -299,6 +321,19 @@ void B2MotionEvidence::InitializeCsvOutput()
              << "B2.Debug.ShowOverlay=" << mConfig.showOverlay << '\n'
              << "B2.Debug.OutputDir=" << mConfig.csvOutputParent << '\n'
              << "B2.Debug.DatasetName=" << mConfig.datasetName << '\n';
+    if (mConfig.auc.enable) {
+        metadata << std::setprecision(17)
+            << "auc_algorithm=depth_matched_auc_v1\n"
+            << "B2.Geometry.AUC.Enable=1\n"
+            << "B2.Geometry.AUC.MaxDepthDifferenceMeters=" << mConfig.auc.maxDepthDifference << '\n'
+            << "B2.Geometry.AUC.MinLocalBackground=" << mConfig.auc.minLocalBackground << '\n'
+            << "B2.Geometry.AUC.MinCoverage=" << mConfig.auc.minCoverage << '\n'
+            << "B2.Geometry.AUC.MinEffectiveBackground=" << mConfig.auc.minEffectiveBackground << '\n'
+            << "B2.Geometry.AUC.StaticThreshold=" << mConfig.auc.staticAuc << '\n'
+            << "B2.Geometry.AUC.MovingThreshold=" << mConfig.auc.movingAuc << '\n'
+            << "B2.Geometry.AUC.StaticDeltaMeters=" << mConfig.auc.staticDelta << '\n'
+            << "B2.Geometry.AUC.MovingDeltaMeters=" << mConfig.auc.movingDelta << '\n';
+    }
     if (!metadata) throw std::runtime_error("Cannot write B2 metadata");
     const auto& q=mConfig.reliability;
     metadata<<"B2.Reliability.Enable="<<q.enable<<'\n'
@@ -562,12 +597,17 @@ B2Result B2MotionEvidence::ProcessInput(const B2CandidateFrame* previous,
     // value copy of B2-owned cv::Mat/vector handles; no Frame or MapPoint
     // pointer is present in B2CandidateFrame.
     B2CandidateFrame working = current;
+    working.backgroundResiduals.clear();
     working.poseValid = current.poseValid && currentPoseReliable;
     // IDs are assigned once immediately after YOLO inference by
     // InstanceTrackManager. B2 only joins its current instances to its own
     // previous measurements; it must never allocate or replace track IDs.
     mLastEndedTrackIds.clear();
     for(auto& person:working.persons) {
+        person.auc=DepthMatchedAucResult();
+        person.legacyDecision=person.aucDecision=GEOM_NOT_EVALUATED;
+        person.aucFailureReason=GEOM_FAILURE_NONE;
+        person.evidenceSufficient=false;
         person.previousInstanceId=-1;
         if(mConfig.reliability.enable) {
             person.matches.clear();person.candidateCount=person.matchedCount=person.validGeometryCount=0;
@@ -632,6 +672,15 @@ B2Result B2MotionEvidence::ProcessInput(const B2CandidateFrame* previous,
             person.geometryFailureReason=IDENTITY_HISTORY_MISMATCH;
         }
     }
+    if (mConfig.auc.enable) for (auto& person:working.persons) {
+        if (person.geometryFailureReason==POSE_WEAK ||
+            person.geometryFailureReason==IDENTITY_ASSOCIATION_UNTRUSTED ||
+            person.geometryFailureReason==IDENTITY_HISTORY_MISMATCH) {
+            person.evidenceSufficient=false;
+            person.legacyDecision=person.aucDecision=GEOM_UNRELIABLE;
+            person.aucFailureReason=person.geometryFailureReason;
+        }
+    }
     B2Result result;
     result.frameId = working.frameId;
     result.processed = true;
@@ -653,6 +702,13 @@ void B2MotionEvidence::WriteCsv(const B2CandidateFrame& current,
     if ((mConfig.saveFeatureCsv && !mCandidateCsv) ||
         (mConfig.saveSummaryCsv && !mInstanceCsv))
         throw std::runtime_error("B2 CSV stream is not writable");
+    if (mConfig.auc.enable && mConfig.saveFeatureCsv) {
+        for (const auto& sample:current.backgroundResiduals)
+            mBackgroundCsv << current.frameId << ',' << std::setprecision(17) << current.timestamp << ','
+                << sample.mapPointId << ',' << sample.depth << ',' << sample.residual << '\n';
+        mBackgroundCsv.flush();
+        if (!mBackgroundCsv) throw std::runtime_error("Cannot write B2 background residual CSV");
+    }
     for (const B2PersonInstance& person : result.persons)
     {
         const auto previousPerson = std::find_if(mPreviousFrame.persons.begin(),
@@ -686,15 +742,16 @@ void B2MotionEvidence::WriteCsv(const B2CandidateFrame& current,
                 currentDepth = currentFeature->depthMeters;
                 boundaryDistance = currentFeature->boundaryDistance;
             }
+            const bool aucMethod = mConfig.geometryDecisionMethod=="depth_matched_auc";
             const bool valid = match.geometryStatus == GEOMETRY_VALID &&
-                match.normalizedR3D >= 0.0f;
+                (aucMethod || match.normalizedR3D >= 0.0f);
             mCandidateCsv << current.frameId << ',' << std::setprecision(17) << current.timestamp << ','
                           << person.instanceId << ',' << match.currentCandidateId << ','
                           << previousPixel.x << ',' << previousPixel.y << ','
                           << currentPixel.x << ',' << currentPixel.y << ','
                           << match.hammingDistance << ',' << previousDepth << ',' << currentDepth << ','
                           << boundaryDistance << ',' << match.rawR3D << ',' << match.normalizedR3D << ','
-                          << match.r2D << ',' << int(valid) << ',' << MatchReason(match) << ','
+                          << match.r2D << ',' << int(valid) << ',' << (aucMethod && valid ? "OK" : MatchReason(match)) << ','
                           << person.trackId << ',' << match.previousCandidateId << '\n';
         }
         const bool poseValid = mbExplicitPoseInput ? mbPosePairReliable :
@@ -719,7 +776,26 @@ void B2MotionEvidence::WriteCsv(const B2CandidateFrame& current,
                          << current.poseBackgroundCoverage << ',' << current.poseQualityReason << ','
                          << int(person.geometryDecision==GEOM_STATIC_CANDIDATE || person.geometryDecision==GEOM_MOVING_CANDIDATE) << ','
                          << int(person.geometryDecision!=GEOM_STATIC_CANDIDATE && person.geometryDecision!=GEOM_MOVING_CANDIDATE)
-                         << ',' << current.reliabilityMs << ',' << int(mConfig.reliability.enable) << '\n';
+                         << ',' << current.reliabilityMs << ',' << int(mConfig.reliability.enable);
+        if (mConfig.saveSummaryCsv) {
+            if (mConfig.auc.enable)
+                mInstanceCsv << ',' << person.auc.auc << ',' << person.auc.delta << ',' << person.auc.coverage
+                    << ',' << person.auc.matched << ',' << person.auc.uniqueBackground << ',' << person.auc.effectiveBackground
+                    << ',' << int(person.auc.reliable) << ',' << int(person.evidenceSufficient)
+                    << ',' << EvidenceName(person.legacyDecision) << ',' << EvidenceName(person.aucDecision)
+                    << ',' << (person.aucDecision==GEOM_NOT_EVALUATED && !mConfig.auc.Calibrated() ?
+                               "AUC_NOT_CALIBRATED" : FailureReasonName(person.aucFailureReason))
+                    << ',' << int(mConfig.auc.Calibrated())
+                    << ',' << mConfig.auc.staticAuc << ',' << mConfig.auc.movingAuc
+                    << ',' << mConfig.auc.staticDelta << ',' << mConfig.auc.movingDelta;
+            const bool evaluated = person.legacyDecision == GEOM_STATIC_CANDIDATE ||
+                person.legacyDecision == GEOM_MOVING_CANDIDATE || person.legacyDecision == GEOM_UNCERTAIN;
+            mInstanceCsv << ',' << int(evaluated)
+                << ',' << int(evaluated && person.rawR3DMedian >= mConfig.rawMovingThreshold)
+                << ',' << int(evaluated && person.normalizedR3DMedian >= mConfig.normMovingThreshold)
+                << ',' << int(evaluated && person.movingFraction >= mConfig.highRatioMovingThreshold)
+                << ',' << int(mConfig.useHighRatioMovingGate) << ',' << mConfig.highResidualNormThreshold << '\n';
+        }
     }
     if (mConfig.saveFeatureCsv)
         mCandidateCsv.flush();
@@ -850,6 +926,8 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             previousByMapPoint[observation.mapPointId] = &observation;
 
     std::vector<float> allBackgroundResiduals;
+    current.backgroundResiduals.clear();
+    std::vector<DepthResidual> aucBackground;
     std::unordered_set<unsigned long> backgroundUsed;
     std::unordered_map<int, std::vector<float> > residualsByBin;
     if (mbCameraCalibrated && mbPosePairReliable)
@@ -857,7 +935,8 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
         const Sophus::SE3f& currentFromPrevious = mCurrentFromPrevious;
         for (const B2BackgroundObservation& currentObservation : current.backgroundObservations)
         {
-            if(mConfig.reliability.enable && !backgroundUsed.insert(currentObservation.mapPointId).second) continue;
+            const bool firstBackground = backgroundUsed.insert(currentObservation.mapPointId).second;
+            if(mConfig.reliability.enable && !firstBackground) continue;
             const auto previousIt = previousByMapPoint.find(currentObservation.mapPointId);
             if (previousIt == previousByMapPoint.end() ||
                 !IsOutsideAllPersonMasks(current,
@@ -876,6 +955,10 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             if (!std::isfinite(residual))
                 continue;
             allBackgroundResiduals.push_back(residual);
+            if (mConfig.auc.enable && firstBackground) {
+                current.backgroundResiduals.push_back({currentObservation.mapPointId,currentObservation.depthMeters,residual});
+                aucBackground.push_back({currentObservation.depthMeters,residual});
+            }
             const int bin = static_cast<int>(std::floor(currentObservation.depthMeters / mConfig.depthBinMeters));
             residualsByBin[bin].push_back(residual);
         }
@@ -893,6 +976,10 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
     }
     for (B2PersonInstance& person : current.persons)
     {
+        person.auc = DepthMatchedAucResult();
+        person.aucDecision = GEOM_NOT_EVALUATED;
+        person.aucFailureReason = GEOM_FAILURE_NONE;
+        person.evidenceSufficient = false;
         person.validGeometryCount = 0;
         person.matchRatio = person.candidateCount > 0 ?
             static_cast<float>(person.matchedCount) / person.candidateCount : 0.0f;
@@ -917,6 +1004,7 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             }
         }
         std::vector<float> raw, normalized, r2d;
+        std::vector<DepthResidual> aucInstance;
         for (B2CandidateMatch& match : person.matches)
         {
             if (match.geometryStatus != GEOMETRY_VALID)
@@ -928,6 +1016,12 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             }
             raw.push_back(match.rawR3D);
             r2d.push_back(match.r2D);
+            if (mConfig.auc.enable) {
+                const auto feature = std::find_if(person.features.begin(),person.features.end(),
+                    [&](const B2CandidateFeature& f){return f.candidateId==match.currentCandidateId;});
+                if (feature != person.features.end())
+                    aucInstance.push_back({feature->depthMeters,match.rawR3D});
+            }
             if (backgroundReferenceValid)
             {
                 const auto currentFeature = std::find_if(person.features.begin(), person.features.end(),
@@ -993,28 +1087,59 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             person.geometryFailureReason = INSUFFICIENT_VALID_DEPTH;
         else if (person.validMatchRatio < mConfig.minValidMatchRatio)
             person.geometryFailureReason = LOW_VALID_MATCH_RATIO;
-        else if (!backgroundReferenceValid || normalized.size() != raw.size())
-            person.geometryFailureReason = INSUFFICIENT_BACKGROUND_REFERENCE;
         else
         {
-            // Only reliable instances enter the three-zone decision.
-            const bool moving =
-                person.rawR3DMedian >= mConfig.rawMovingThreshold &&
-                person.normalizedR3DMedian >= mConfig.normMovingThreshold &&
-                person.movingFraction >= mConfig.highRatioMovingThreshold;
-            const bool stationary =
-                person.rawR3DMedian <= mConfig.rawStaticThreshold &&
-                person.normalizedR3DMedian <= mConfig.normStaticThreshold &&
-                person.movingFraction <= mConfig.highRatioStaticThreshold;
+            person.evidenceSufficient = true;
+            if (!backgroundReferenceValid || normalized.size() != raw.size()) {
+                person.geometryFailureReason = INSUFFICIENT_BACKGROUND_REFERENCE;
+            } else {
+                // Only reliable instances enter the three-zone decision.
+                const bool moving =
+                    person.rawR3DMedian >= mConfig.rawMovingThreshold &&
+                    person.normalizedR3DMedian >= mConfig.normMovingThreshold &&
+                    (!mConfig.useHighRatioMovingGate ||
+                     person.movingFraction >= mConfig.highRatioMovingThreshold);
+                const bool stationary =
+                    person.rawR3DMedian <= mConfig.rawStaticThreshold &&
+                    person.normalizedR3DMedian <= mConfig.normStaticThreshold &&
+                    person.movingFraction <= mConfig.highRatioStaticThreshold;
 
-            if (moving)
-                person.geometryDecision = GEOM_MOVING_CANDIDATE;
-            else if (stationary)
-                person.geometryDecision = GEOM_STATIC_CANDIDATE;
-            else
-            {
-                person.geometryDecision = GEOM_UNCERTAIN;
-                person.geometryFailureReason = AMBIGUOUS_GEOMETRIC_EVIDENCE;
+                if (moving)
+                    person.geometryDecision = GEOM_MOVING_CANDIDATE;
+                else if (stationary)
+                    person.geometryDecision = GEOM_STATIC_CANDIDATE;
+                else
+                {
+                    person.geometryDecision = GEOM_UNCERTAIN;
+                    person.geometryFailureReason = AMBIGUOUS_GEOMETRIC_EVIDENCE;
+                }
+            }
+        }
+        person.legacyDecision = person.geometryDecision;
+        if (mConfig.auc.enable) {
+            person.auc = ComputeDepthMatchedAuc(aucInstance,aucBackground,mConfig.auc);
+            // Reliability is shared; neither rank nor residual size overrides it.
+            if (!person.evidenceSufficient) {
+                person.aucDecision = GEOM_UNRELIABLE;
+                person.aucFailureReason = person.geometryFailureReason;
+            } else if (aucInstance.size()!=raw.size() ||
+                       person.auc.matched<mConfig.minValidFeatures ||
+                       aucBackground.size()<static_cast<size_t>(mConfig.minBackgroundSamples) || !person.auc.reliable) {
+                person.aucDecision = GEOM_UNRELIABLE;
+                person.aucFailureReason = INSUFFICIENT_BACKGROUND_REFERENCE;
+            } else if (mConfig.auc.Calibrated()) {
+                if (person.auc.auc>=mConfig.auc.movingAuc && person.auc.delta>=mConfig.auc.movingDelta)
+                    person.aucDecision = GEOM_MOVING_CANDIDATE;
+                else if (person.auc.auc<=mConfig.auc.staticAuc && person.auc.delta<=mConfig.auc.staticDelta)
+                    person.aucDecision = GEOM_STATIC_CANDIDATE;
+                else {
+                    person.aucDecision = GEOM_UNCERTAIN;
+                    person.aucFailureReason = AMBIGUOUS_GEOMETRIC_EVIDENCE;
+                }
+            }
+            if (mConfig.geometryDecisionMethod=="depth_matched_auc") {
+                person.geometryDecision = person.aucDecision;
+                person.geometryFailureReason = person.aucFailureReason;
             }
         }
         if (mConfig.debugEnable && mConfig.printFrameSummary)

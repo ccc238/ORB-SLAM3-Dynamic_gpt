@@ -1,0 +1,281 @@
+%YAML:1.0
+# 统一 RGB-D 配置（TUM Freiburg3 标定）。所有算法参数由原 C++ 解析器读取。
+# 启动：python3 tools/run_config.py configs/unified_rgbd.yaml
+# 路径预检：python3 tools/run_config.py configs/unified_rgbd.yaml --dry-run
+# 当前预设：Mode 3 + 多类别 + A3关联 + 粗筛/精筛/地图准入。
+# B2可靠性增强、AUC、静态质量加权关闭；这是一组可运行配置，并非最优参数声明。
+# 相机标定仅适用于 TUM Freiburg3；更换相机/数据集时需同步修改相机参数。
+# 布尔值用整数0/1。每个键只保留一份，切勿直接拼接其它YAML产生重复键。
+#
+# 模式切换需成组修改：
+# Mode 0: Yolo/MaskFeatureReject/B2/B3/B4/TwoStage/FeatureSemantic/FeaturePolicy 全关。
+# Mode 1: Yolo=1, MaskFeatureReject=1，其余同Mode 0。
+# Mode 2: Yolo/B2/B3/B4/TwoStage=1, MaskFeatureReject=0, B2/B3/B4.EvidenceOnly=1；
+#         CoarseFilter/FinePolicy/MapAdmission=0, FeaturePolicy.EvidenceOnly=1。
+# Mode 3: 当前组合；B2/B3.EvidenceOnly必须=1, FeaturePolicy.EvidenceOnly=0。
+#         仅粗筛时 FinePolicy=0, MapAdmission=0, B4.EvidenceOnly=1；
+#         增加精筛时 FinePolicy=1, B4.EvidenceOnly=0；地图准入要求精筛=1。
+# Mode 0/1/2或不完整Mode 3必须关闭StaticQuality；UseCoarsePoseForB2=1要求Fallback=1。
+
+# ===== 运行参数（由run_config.py读取） =====
+# Run.*字符串使用双引号；不要写行尾注释。相对路径相对于工程根目录。
+Run.Mode: "rgbd"
+Run.BuildDir: "build_static_quality"
+Run.Sequence: "/home/aaa/Datasets/TUM/rgbd_dataset_freiburg3_walking_xyz"
+Run.Associations: "/home/aaa/dynamic_slam_experiments/associations/fr3_walking_xyz+_associations.txt"
+Run.OutputRoot: "results/unified"
+# 0表示完整序列；先试运行可改为30或100。
+Run.MaxFrames: 0
+# 1显示地图和Current Frame窗口，需要图形桌面；掩膜由Yolo.ShowMask单独控制。
+Run.Viewer: 0
+# 1按数据集时间戳播放；0不等待。
+Run.Pace: 1
+Run.TimeoutSeconds: 3600
+
+
+# ===== 前端模式和两阶段模块 =====
+
+DynamicFrontend.Mode: 3
+TwoStage.Enable: 1
+TwoStage.CoarseFilter.Enable: 1
+TwoStage.UseCoarsePoseForB2: 1
+TwoStage.FinePolicy.Enable: 1
+TwoStage.MapAdmission.Enable: 1
+TwoStage.Fallback.Enable: 1
+TwoStage.MinCoarseInliers: 30
+TwoStage.MinCoarseInlierRatio: 0.30
+
+# ===== 相机标定、ORB提取及基础SLAM =====
+# 空Atlas文件名表示不加载/保存；loopClosing=1开启回环。
+File.version: "1.0"
+Camera.type: "PinHole"
+Camera1.fx: 535.4
+Camera1.fy: 539.2
+Camera1.cx: 320.1
+Camera1.cy: 247.6
+Camera1.k1: 0.0
+Camera1.k2: 0.0
+Camera1.p1: 0.0
+Camera1.p2: 0.0
+Camera.width: 640
+Camera.height: 480
+Camera.fps: 30
+Camera.RGB: 1
+Stereo.ThDepth: 40.0
+Stereo.b: 0.0747
+RGBD.DepthMapFactor: 5000.0
+ORBextractor.nFeatures: 1000
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 20
+ORBextractor.minThFAST: 7
+loopClosing: 1
+System.LoadAtlasFromFile: ""
+System.SaveAtlasToFile: ""
+
+# ===== YOLO实例分割和B1硬掩膜 =====
+# 膨胀要求Yolo.Enable=1；硬掩膜开启会在特征提取阶段排除所选类别。
+Yolo.Enable: 1
+Yolo.ModelPath: "/home/aaa/models/yolo/yolo11s-seg.onnx"
+Yolo.DynamicClasses: [0]  #[0, 1, 2, 3, 5, 7, 15, 16]
+Yolo.Confidence: 0.25
+Yolo.NmsIoU: 0.45
+Yolo.MaskThreshold: 0.5
+Yolo.IntraOpThreads: 2
+MaskPostProcess.Enable: 0
+MaskPostProcess.DilateRadius: 3
+Yolo.SaveMask: 0
+Yolo.SaveOverlay: 0
+Yolo.LogTiming: 0
+Yolo.ShowMask: 0
+Yolo.OutputDir: "."
+MaskFeatureReject.Enable: 0
+Yolo.NumClasses: 80
+Yolo.InputWidth: 640
+Yolo.InputHeight: 640
+
+# ===== 多类别语义管理 =====
+# 类别编号必须匹配模型标签顺序；可移动类别先验不等于实际运动。
+Semantic.MultiClass.Enable:  0 #1
+Semantic.SelectedClassNames: ["person"] #["person", "bicycle", "car", "motorcycle", "bus", "truck", "cat", "dog"]
+
+# ===== 实例身份关联 =====
+# Mode: 0旧贪心 / 1全局匹配 / 2预测与歧义检查 / 3受控状态继承。
+InstanceAssociation.Mode: 3
+InstanceAssociation.MaxCost: 0.65
+InstanceAssociation.UnmatchedTrackCost: 0.40
+InstanceAssociation.UnmatchedInstanceCost: 0.40
+InstanceAssociation.MinMargin: 0.08
+InstanceAssociation.MaxCenterDistance: 1.0
+InstanceAssociation.MaxScaleRatio: 4.0
+InstanceAssociation.MinMaskIoU: 0.05
+InstanceAssociation.MinBoxIoU: 0.10
+InstanceAssociation.MaxPredictionSeconds: 0.75
+InstanceAssociation.MaxDepthDifference: 0.60
+InstanceAssociation.MaxDepthRelative: 0.30
+InstanceAssociation.MaxDepthMAD: 0.20
+InstanceAssociation.Weight.Mask: 0.40
+InstanceAssociation.Weight.Box: 0.20
+InstanceAssociation.Weight.Center: 0.25
+InstanceAssociation.Weight.Flow: 0.15
+InstanceAssociation.Weight.Depth: 0.15
+InstanceAssociation.MergeCoverage: 0.65
+InstanceAssociation.Flow.FBError: 1.5
+InstanceAssociation.Flow.Quality: 0.01
+InstanceAssociation.Flow.MaxCorners: 80
+InstanceAssociation.Flow.MinSupport: 8
+InstanceAssociation.MinEvidenceTerms: 2
+InstanceAssociation.SafeErodeRadius: 3
+InstanceAssociation.MinDepthSamples: 20
+InstanceAssociation.Debug.SaveCsv: 1
+InstanceAssociation.Debug.PrintSummary: 1
+
+# ===== 主特征语义标注与特征使用策略 =====
+# FeaturePolicy.EvidenceOnly=1只记录策略；=0供Mode 3执行。
+FeaturePolicy.Enable: 1
+FeaturePolicy.EvidenceOnly: 0
+FeaturePolicy.SaveSummaryCsv: 1
+FeaturePolicy.PrintFrameSummary: 1
+FeatureSemantic.Enable: 1
+FeatureSemantic.SafeBoundaryDistancePixels: 3.0
+FeatureSemantic.DepthEdge.Enable: 1
+FeatureSemantic.DepthEdge.Radius: 1
+FeatureSemantic.DepthEdge.AbsoluteMeters: 0.05
+FeatureSemantic.DepthEdge.Relative: 0.02
+FeatureSemantic.ShowOverlay: 0
+
+# ===== B2运动几何证据 =====
+# EvidenceOnly必须为1。Reliability要求粗位姿、Geometry和Decision均开启。
+# background_mad为现有判定；AUC.Enable=1只增加影子采集。
+# 切换Method为depth_matched_auc前，必须填入四个实测定标阈值，见本节末尾。
+B2.Enable: 1
+B2.EvidenceOnly: 1
+B2.Candidate.Enable: 1
+B2.Candidate.MaxFeaturesPerInstance: 300
+B2.Candidate.ErodeRadius: 3
+B2.Candidate.MinBoundaryDistance: 3
+B2.Association.Enable: 1
+B2.Association.UseMutualMatch: 1
+B2.Association.LoweRatio: 0.75
+B2.Association.MaxHammingDistance: 64
+B2.Association.MinInstanceIoU: 0.10
+B2.Association.MaxCenterDistancePixels: 100.0
+B2.Association.MinInstanceScore: 0.30
+B2.Geometry.Enable: 1
+B2.Geometry.UseDepthMedian3x3: 1
+B2.Geometry.MinDepthMeters: 0.30
+B2.Geometry.MaxDepthMeters: 5.00
+B2.Geometry.UseNormalizedResidual: 1
+B2.Geometry.MinMatchedFeatures: 30
+B2.Geometry.MinMatchRatio: 0.15
+B2.Geometry.MinValidFeatures: 10
+B2.Geometry.MinValidMatchRatio: 0.40
+B2.Geometry.BackgroundExclusionDilateRadius: 3
+B2.Geometry.Decision.Enable: 1
+B2.Geometry.Decision.Method: "background_mad"
+B2.Geometry.Decision.DepthBinMeters: 0.50
+B2.Geometry.Decision.MinSamplesPerBin: 30
+B2.Geometry.Decision.MinBackgroundSamples: 50
+B2.Geometry.Decision.SigmaFloorMeters: 0.01
+B2.Geometry.Decision.StaticThreshold: 2.0
+B2.Geometry.Decision.MovingThreshold: 3.5
+B2.Geometry.Decision.MinMovingFraction: 0.60
+B2.Geometry.Decision.MaxStaticFraction: 0.20
+B2.Geometry.Decision.MinRawMovingMeters: 0.02
+B2.Geometry.RawMovingThreshold: 0.020
+B2.Geometry.NormMovingThreshold: 0.40
+B2.Geometry.HighRatioMovingThreshold: 0.10
+B2.Geometry.RawStaticThreshold: 0.018
+B2.Geometry.NormStaticThreshold: 0.10
+B2.Geometry.HighRatioStaticThreshold: 0.06
+B2.Debug.Enable: 1
+B2.Debug.SaveCsv: 1
+B2.Debug.SaveFeatureCsv: 0
+B2.Debug.SaveSummaryCsv: 1
+B2.Debug.VerbosePerFeature: 0
+B2.Debug.PrintFrameSummary: 1
+B2.Debug.ShowOverlay: 0
+B2.Debug.OutputDir: "."
+B2.Debug.DatasetName: "TUM_RGBD"
+B2.Reliability.Enable: 1    #B2 可靠性增强
+B2.Reliability.Depth.Radius: 1
+B2.Reliability.Depth.MinValidSamples: 5
+B2.Reliability.Depth.MinValidRatio: 0.60
+B2.Reliability.Depth.AbsoluteMeters: 0.05
+B2.Reliability.Depth.Relative: 0.02
+B2.Reliability.Coarse.MinBackgroundInliers: 30
+B2.Reliability.Coarse.MinBackgroundInlierRatio: 0.30
+B2.Reliability.Coarse.MaxMedianReprojectionPixels: 2.5
+B2.Reliability.Coarse.GridCols: 4
+B2.Reliability.Coarse.GridRows: 3
+B2.Reliability.Coarse.MinGridCoverage: 0.25
+B2.Geometry.AUC.Enable: 0
+B2.Geometry.AUC.MaxDepthDifferenceMeters: 0.10
+B2.Geometry.AUC.MinLocalBackground: 10
+B2.Geometry.AUC.MinCoverage: 0.90
+B2.Geometry.AUC.MinEffectiveBackground: 10
+# AUC正式判定的四个阈值由tools/calibrate_b2_auc.py生成；未定标时保持注释。
+# B2.Geometry.AUC.StaticThreshold: <定标结果>
+# B2.Geometry.AUC.MovingThreshold: <定标结果>
+# B2.Geometry.AUC.StaticDeltaMeters: <定标结果>
+# B2.Geometry.AUC.MovingDeltaMeters: <定标结果>
+
+# ===== B3语义几何融合 =====
+# EvidenceOnly必须为1。
+B3.Enable: 1
+B3.EvidenceOnly: 1
+B3.Semantic.PersonAsDynamicPrior: 1
+B3.Debug.PrintFrameSummary: 1
+B3.Debug.SaveSummaryCsv: 1
+B3.Debug.ShowOverlay: 0
+
+# ===== B4时序状态和证据过期 =====
+# 当前精筛开启，EvidenceOnly=0。UseContinuousQuality尚未实现，必须为0。
+# Pending.UseForPose及Pending/Dynamic.AllowMapCreation保留为0。
+B4.Enable: 1
+B4.EvidenceOnly: 0
+B4.DynamicEnterCount: 3
+B4.StaticEnterCount: 6
+B4.DynamicRecoveryCount: 10
+B4.TrackTTL: 15
+B4.UseContinuousQuality: 0
+B4.QualityMin: 0.65
+B4.Track.MinMaskIoU: 0.05
+B4.Track.MinBoxIoU: 0.10
+B4.Track.MaxCenterDistance: 0.15
+B4.Pending.UseForPose: 0
+B4.Pending.AllowMapCreation: 0
+B4.Dynamic.AllowMapCreation: 0
+B4.Debug.PrintFrameSummary: 1
+B4.Debug.SaveSummaryCsv: 1
+B4.Debug.ShowOverlay: 0
+B4.EvidenceExpiry.Enable: 1
+B4.EvidenceExpiry.MaxGapSeconds: 0.20
+B4.EvidenceExpiry.MaxStaticAgeSeconds: 0.30
+B4.Association.Enable: 1
+
+# ===== 静态深度质量加权 =====
+# 仅纯视觉RGB-D完整Mode 3支持；默认关闭，独立于B2可靠性增强。
+StaticQuality.Enable: 0
+StaticQuality.WeightMin: 0.10
+StaticQuality.DepthSigmaA: 0.01
+StaticQuality.DepthSigmaB: 0.01
+StaticQuality.SaveSummaryCsv: 1
+
+# ===== 诊断输出和可视化 =====
+# DynamicFrontend三项输出开关独立；Yolo和B2/B3/B4也有各自的Debug开关。
+# 各OutputDir保持"."，文件随本次运行写入独立结果目录。
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0
+DynamicFrontend.Debug.SaveCsv: 1
+DynamicFrontend.Debug.ShowOverlay: 0
+DynamicFrontend.Debug.SaveOverlay: 0
+Experiment.FrameLog: 1

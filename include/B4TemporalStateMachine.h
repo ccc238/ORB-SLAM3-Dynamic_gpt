@@ -13,7 +13,7 @@
 namespace ORB_SLAM3 {
 
 enum class B4MotionState { STATIC, PENDING, DYNAMIC };
-enum class B4EvidenceType { RELIABLE_STATIC, RELIABLE_MOVING, UNRELIABLE };
+enum class B4EvidenceType { RELIABLE_STATIC, RELIABLE_MOVING, UNRELIABLE, AMBIGUOUS };
 const char* B4MotionStateName(B4MotionState state);
 const char* B4EvidenceTypeName(B4EvidenceType type);
 
@@ -95,8 +95,8 @@ public:
                                        const std::unordered_map<int,InstanceAssociationResult>* associations=nullptr);
 
 private:
-    // Only reliable person-semantic B3 categories may advance this person's
-    // temporal state.  Every other B3 outcome is deliberately a freeze.
+    // Only reliable managed-class B3 categories can confirm S or D.
+    // Opt-in ambiguous evidence may revoke S, but cannot confirm motion.
     B4EvidenceType ConvertB3ToB4Evidence(const B3FusionResult& b3) const;
     void UpdateB4State(B4TrackState& track, B4EvidenceType evidence) const;
     B4StateResult ApplyEvidenceExpiry(B4TrackState& track, double timestamp) const;

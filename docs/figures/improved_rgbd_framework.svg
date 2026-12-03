@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1420" viewBox="0 0 2000 1420">
+<rect width="100%" height="100%" fill="white"/>
+<text x="1000" y="47.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="34" font-weight="700" fill="#243746">改进 ORB-SLAM3 的动态场景 RGB-D SLAM 完整框架</text>
+<text x="1000" y="94.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">第三章：可信运动状态估计  ·  第四章：状态驱动的跟踪与地图准入</text>
+<rect x="255" y="140" width="1695" height="300" rx="5" fill="#dceefa" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="277" y="168.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">Tracking Thread｜跟踪线程</text>
+<text x="1928" y="168.0" dominant-baseline="central" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">正常跟踪帧主路径；下方分割与证据模块同步执行</text>
+<rect x="255" y="500" width="565" height="285" rx="5" fill="#ffe1c9" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="277" y="528.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">实例观测与身份准备</text>
+<text x="798" y="528.0" dominant-baseline="central" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">第三章</text>
+<rect x="845" y="500" width="1105" height="285" rx="5" fill="#ffe1c9" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="867" y="528.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">可信运动证据与时序状态估计</text>
+<text x="1928" y="528.0" dominant-baseline="central" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">第三章</text>
+<rect x="1180" y="815" width="770" height="120" rx="5" fill="#e1efe6" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="1202" y="843.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">关键帧与地图准入</text>
+<text x="1928" y="843.0" dominant-baseline="central" text-anchor="end" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">第四章</text>
+<rect x="255" y="985" width="1695" height="165" rx="5" fill="#dceefa" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="277" y="1013.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">Local Mapping Thread｜局部建图线程</text>
+<rect x="255" y="1200" width="1695" height="150" rx="5" fill="#dceefa" stroke="#b8cbd5" stroke-width="1.5"/>
+<text x="277" y="1228.0" dominant-baseline="central" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#243746">Loop Closing Thread｜回环线程</text>
+<rect x="28" y="205" width="185" height="110" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="120.5" y="243.72" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">RGB 图像</text>
+<text x="120.5" y="276.28" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">实例分割 / 主特征</text>
+<rect x="28" y="580" width="185" height="110" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="120.5" y="618.72" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">深度图</text>
+<text x="120.5" y="651.28" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">米制深度</text>
+<text x="120" y="725.2" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">同步 RGB-D</text>
+<text x="120" y="754.8" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">采集时间戳</text>
+<rect x="290" y="235" width="220" height="140" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="400.0" y="272.44" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">主 Frame 全图 ORB</text>
+<text x="400.0" y="305.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">关键点与描述子</text>
+<text x="400.0" y="337.56" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">保持原特征索引</text>
+<rect x="555" y="235" width="235" height="140" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="672.5" y="272.44" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">语义与状态标注</text>
+<text x="672.5" y="305.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">背景 / 实例 / 边界</text>
+<text x="672.5" y="337.56" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">历史可用状态</text>
+<rect x="845" y="235" width="255" height="140" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="972.5" y="272.44" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">历史状态粗过滤</text>
+<text x="972.5" y="305.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">初始匹配与位姿估计</text>
+<text x="972.5" y="337.56" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">质量检查 / 安全回退</text>
+<rect x="1190" y="225" width="345" height="160" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1362.5" y="258.38" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">当前状态精细跟踪</text>
+<text x="1362.5" y="289.46" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">首次过滤 → 局部地图搜索</text>
+<text x="1362.5" y="320.54" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">二次过滤 → 最终位姿优化</text>
+<text x="1362.5" y="351.62" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">静态支撑与优化入口检查</text>
+<rect x="1610" y="235" width="300" height="140" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1760.0" y="273.92" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">关键帧提交门控</text>
+<text x="1760.0" y="305.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">粗阶段可靠 / 精跟踪完成</text>
+<text x="1760.0" y="336.08" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">原关键帧插入判据</text>
+<polyline points="213,260 290,260" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="290,260 279.0429327162523,264.89312543671485 279.0429327162523,255.10687456328515" fill="#243746"/>
+<polyline points="510,305 555,305" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="555,305 544.0429327162523,309.89312543671485 544.0429327162523,300.10687456328515" fill="#243746"/>
+<polyline points="790,305 845,305" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="845,305 834.0429327162523,309.89312543671485 834.0429327162523,300.10687456328515" fill="#243746"/>
+<polyline points="1100,305 1190,305" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1190,305 1179.0429327162524,309.89312543671485 1179.0429327162524,300.10687456328515" fill="#243746"/>
+<text x="1145" y="280.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">粗位姿</text>
+<polyline points="1535,305 1610,305" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1610,305 1599.0429327162524,309.89312543671485 1599.0429327162524,300.10687456328515" fill="#243746"/>
+<text x="1360" y="410.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#243746">最终相机位姿 / 跟踪状态</text>
+<rect x="285" y="565" width="210" height="100" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="390.0" y="598.72" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">YOLO11-seg</text>
+<text x="390.0" y="631.28" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400" fill="#243746">逐实例掩膜与类别</text>
+<rect x="545" y="565" width="245" height="100" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="667.5" y="585.4" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">可信实例身份关联</text>
+<text x="667.5" y="615.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">预测 + 全局分配</text>
+<text x="667.5" y="644.6" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">歧义检查 / 权限控制</text>
+<rect x="545" y="700" width="245" height="60" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="667.5" y="730.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">B2 独立候选特征</text>
+<polyline points="120,205 120,175 235,175 235,610 285,610" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="285,610 274.0429327162523,614.8931254367149 274.0429327162523,605.1068745632851" fill="#243746"/>
+<polyline points="495,615 545,615" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="545,615 534.0429327162523,619.8931254367149 534.0429327162523,610.1068745632851" fill="#243746"/>
+<polyline points="668,565 668,375" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="668,375 672.8931254367149,385.9570672837477 663.1068745632851,385.9570672837477" fill="#243746"/>
+<text x="741" y="468.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">身份 / 原始掩膜</text>
+<polyline points="668,665 668,700" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="668,700 663.1068745632851,689.0429327162523 672.8931254367149,689.0429327162523" fill="#243746"/>
+<polyline points="213,635 235,635 235,730 545,730" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="545,730 534.0429327162523,734.8931254367149 534.0429327162523,725.1068745632851" fill="#243746"/>
+<rect x="875" y="565" width="295" height="165" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1022.5" y="600.88" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">B2 三维运动证据</text>
+<text x="1022.5" y="631.96" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">相机运动补偿 / 三维残差</text>
+<text x="1022.5" y="663.04" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">背景分箱与 MAD 归一化</text>
+<text x="1022.5" y="694.12" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">证据可靠性 / 三区判定</text>
+<rect x="1225" y="585" width="235" height="125" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1342.5" y="617.9" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">B3 语义几何融合</text>
+<text x="1342.5" y="647.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">类别先验 + 几何证据</text>
+<text x="1342.5" y="677.1" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">保留证据不足结果</text>
+<rect x="1515" y="565" width="400" height="165" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1715.0" y="600.88" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">B4 可信时序状态管理</text>
+<text x="1715.0" y="631.96" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">S / P / D 非对称状态转换</text>
+<text x="1715.0" y="663.04" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">继承权限 / 重关联证据重置</text>
+<text x="1715.0" y="694.12" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400" fill="#243746">可靠证据有效期 / 身份生命周期</text>
+<polyline points="790,730 830,730 830,650 875,650" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="875,650 864.0429327162523,654.8931254367149 864.0429327162523,645.1068745632851" fill="#243746"/>
+<polyline points="1020,375 1020,565" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1020,565 1015.1068745632851,554.0429327162523 1024.8931254367149,554.0429327162523" fill="#243746"/>
+<text x="1121" y="465.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">粗位姿 / 背景参考</text>
+<polyline points="1170,650 1225,650" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1225,650 1214.0429327162524,654.8931254367149 1214.0429327162524,645.1068745632851" fill="#243746"/>
+<polyline points="1460,650 1515,650" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1515,650 1504.0429327162524,654.8931254367149 1504.0429327162524,645.1068745632851" fill="#243746"/>
+<polyline points="1715,565 1715,470 1455,470 1455,385" fill="none" stroke="#b05d2c" stroke-width="2.2"/>
+<polygon points="1455,385 1459.8931254367149,395.9570672837477 1450.1068745632851,395.9570672837477" fill="#b05d2c"/>
+<text x="1580" y="451.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#b05d2c">当前状态 → 精细策略</text>
+<polyline points="1570,565 1570,485 925,485 925,375" fill="none" stroke="#b05d2c" stroke-width="2.2" stroke-dasharray="9 7"/>
+<polygon points="925,375 929.8931254367149,385.9570672837477 920.1068745632851,385.9570672837477" fill="#b05d2c"/>
+<rect x="1210" y="858" width="300" height="57" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1360.0" y="886.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">特征级准入快照 / 深度建点</text>
+<rect x="1615" y="858" width="300" height="57" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1765.0" y="886.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">关键帧与准入元数据入队</text>
+<polyline points="1910,305 1976,305 1976,798 1360,798 1360,858" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1360,858 1355.1068745632851,847.0429327162523 1364.8931254367149,847.0429327162523" fill="#243746"/>
+<polyline points="1510,886 1615,886" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1615,886 1604.0429327162524,890.8931254367149 1604.0429327162524,881.1068745632851" fill="#243746"/>
+<polyline points="1765,915 1765,1045" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1765,1045 1760.1068745632851,1034.0429327162524 1769.8931254367149,1034.0429327162524" fill="#243746"/>
+<rect x="1655" y="1045" width="260" height="75" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1785.0" y="1067.7" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">关键帧插入</text>
+<text x="1785.0" y="1097.3" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">新增观测准入</text>
+<rect x="1365" y="1045" width="240" height="75" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="1485.0" y="1082.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">近期地图点剔除</text>
+<rect x="1010" y="1045" width="305" height="75" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1162.5" y="1067.7" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">新地图点创建</text>
+<text x="1162.5" y="1097.3" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">三角化双端准入</text>
+<rect x="650" y="1045" width="310" height="75" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="805.0" y="1067.7" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">邻域融合准入</text>
+<text x="805.0" y="1097.3" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">局部 BA</text>
+<rect x="290" y="1045" width="310" height="75" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="445.0" y="1082.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">局部关键帧剔除</text>
+<polyline points="1655,1082 1605,1082" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1605,1082 1615.9570672837476,1077.1068745632851 1615.9570672837476,1086.8931254367149" fill="#243746"/>
+<polyline points="1365,1082 1315,1082" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1315,1082 1325.9570672837476,1077.1068745632851 1325.9570672837476,1086.8931254367149" fill="#243746"/>
+<polyline points="1010,1082 960,1082" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="960,1082 970.9570672837477,1077.1068745632851 970.9570672837477,1086.8931254367149" fill="#243746"/>
+<polyline points="650,1082 600,1082" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="600,1082 610.9570672837477,1077.1068745632851 610.9570672837477,1086.8931254367149" fill="#243746"/>
+<polyline points="445,1120 445,1175 275,1175 275,1285 290,1285" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="290,1285 279.0429327162523,1289.8931254367149 279.0429327162523,1280.1068745632851" fill="#243746"/>
+<rect x="290" y="1248" width="310" height="75" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="445.0" y="1285.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">候选查询 / 回环检测</text>
+<rect x="650" y="1248" width="310" height="75" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="805.0" y="1285.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">Sim3 估计与验证</text>
+<rect x="1010" y="1248" width="420" height="75" rx="14" fill="white" stroke="#da8b59" stroke-width="2"/>
+<text x="1220.0" y="1285.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">回环融合与直接新增观测准入</text>
+<rect x="1480" y="1248" width="435" height="75" rx="14" fill="white" stroke="#80a0b4" stroke-width="1.5"/>
+<text x="1697.5" y="1285.5" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">本质图优化 / 原有全局优化流程</text>
+<polyline points="600,1285 650,1285" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="650,1285 639.0429327162523,1289.8931254367149 639.0429327162523,1280.1068745632851" fill="#243746"/>
+<polyline points="960,1285 1010,1285" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1010,1285 999.0429327162523,1289.8931254367149 999.0429327162523,1280.1068745632851" fill="#243746"/>
+<polyline points="1430,1285 1480,1285" fill="none" stroke="#243746" stroke-width="2.2"/>
+<polygon points="1480,1285 1469.0429327162524,1289.8931254367149 1469.0429327162524,1280.1068745632851" fill="#243746"/>
+<rect x="28" y="820" width="190" height="340" rx="7" fill="#f5f7f8" stroke="#c7d2d8" stroke-width="1.5"/>
+<text x="123" y="854.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700" fill="#243746">运行与失败分支</text>
+<text x="123" y="913.36" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">初始化：</text>
+<text x="123" y="940.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">准入后建立首图</text>
+<text x="123" y="966.64" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">不执行正常粗细链路</text>
+<text x="123" y="1018.36" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">跟踪失败：</text>
+<text x="123" y="1045.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">原有恢复 / 重定位</text>
+<text x="123" y="1071.64" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#243746">证据不可靠收尾一次</text>
+<text x="123" y="1124.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#243746">精细失败不恢复 P/D</text>
+<text x="1000" y="1380.0" dominant-baseline="central" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#243746">橙色边框：已实现的新增或修改环节；虚线：下一帧历史状态反馈。分割与 B2/B3/B4 不是独立线程。</text>
+</svg>

@@ -144,6 +144,11 @@ struct B2PersonInstance {
     float normalizedR3DMedian = -1.0f;
     float r2DMedian = -1.0f;
     float movingFraction = -1.0f;
+    DepthMatchedAucResult auc;
+    B2InstanceGeometryStatus legacyDecision = GEOM_NOT_EVALUATED;
+    B2InstanceGeometryStatus aucDecision = GEOM_NOT_EVALUATED;
+    B2GeometryFailureReason aucFailureReason = GEOM_FAILURE_NONE;
+    bool evidenceSufficient = false;
     B2InstanceGeometryStatus geometryDecision = GEOM_NOT_EVALUATED;
     B2GeometryFailureReason geometryFailureReason = GEOM_FAILURE_NONE;
     int depthInvalidCount=0, depthEdgeCount=0, matchInvalidCount=0, duplicateMatchCount=0;
@@ -170,6 +175,11 @@ struct B2CandidateFrame {
     double reliabilityMs=0;
     cv::Size imageSize;
     std::vector<B2BackgroundObservation> backgroundObservations;
+    struct BackgroundResidual {
+        unsigned long mapPointId;
+        double depth, residual;
+    };
+    std::vector<BackgroundResidual> backgroundResiduals;
 
     std::vector<B2PersonInstance> persons;
 };
@@ -256,6 +266,7 @@ private:
     std::string mCsvOutputDirectory;
     std::ofstream mCandidateCsv;
     std::ofstream mInstanceCsv;
+    std::ofstream mBackgroundCsv;
 };
 
 } // namespace ORB_SLAM3

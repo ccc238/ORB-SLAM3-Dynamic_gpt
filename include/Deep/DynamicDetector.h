@@ -6,6 +6,7 @@
 #include "Deep/MaskPostProcessor.h"
 #include "Deep/B2ReliabilityConfig.h"
 #include "Deep/StaticQualityConfig.h"
+#include "DepthMatchedAuc.h"
 #include <fstream>
 #include <limits>
 namespace ORB_SLAM3 {
@@ -61,6 +62,7 @@ struct B2Config {
     int backgroundExclusionDilateRadius = 3;
     bool geometryDecisionEnable = false;
     std::string geometryDecisionMethod = "background_mad";
+    DepthMatchedAucConfig auc;
     float depthBinMeters = 0.50f;
     int minSamplesPerBin = 30;
     int minBackgroundSamples = 50;
@@ -78,6 +80,8 @@ struct B2Config {
     // Point-level cutoff defining P=count(e_i>=cutoff)/valid_count. Keep it
     // separate from the instance median threshold to preserve offline CSV P.
     float highResidualNormThreshold = 3.5f;
+    // Moving-rule ablation only. Reliability and the static rule are unchanged.
+    bool useHighRatioMovingGate = true;
 
     bool debugEnable = true;
     // SaveCsv is the backward-compatible master switch.  The two following
