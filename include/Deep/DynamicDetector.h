@@ -5,6 +5,7 @@
 #include "Deep/DynamicFrontendConfig.h"
 #include "Deep/MaskPostProcessor.h"
 #include "Deep/B2ReliabilityConfig.h"
+#include "Deep/Stage2Config.h"
 #include "Deep/StaticQualityConfig.h"
 #include "DepthMatchedAuc.h"
 #include <fstream>
@@ -31,6 +32,7 @@ struct B3Config {
 // mode must not influence tracking or pose estimation.
 struct B2Config {
     B2ReliabilityConfig reliability;
+    Stage2Config stage2;
     bool enable = false;
     bool evidenceOnly = true;
 

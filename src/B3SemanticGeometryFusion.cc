@@ -34,6 +34,8 @@ const char* GeometryReason(B2InstanceGeometryStatus state,
     case IDENTITY_HISTORY_MISMATCH: return "IDENTITY_HISTORY_MISMATCH";
     case NUMERIC_INVALID: return "NUMERIC_INVALID";
     case DUPLICATE_CANDIDATE_ID: return "DUPLICATE_CANDIDATE_ID";
+    case BACKGROUND_REFERENCE_UNSTABLE: return "BACKGROUND_REFERENCE_UNSTABLE";
+    case POSE_PAIR_GAP: return "POSE_PAIR_GAP";
     default: return "GEOMETRY_UNRELIABLE";
     }
 }

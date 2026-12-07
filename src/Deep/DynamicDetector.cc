@@ -309,6 +309,43 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
         <<" Coarse.MaxMedianReprojectionPixels="<<reliability.maxBackgroundReprojection
         <<" Coarse.Grid="<<reliability.gridCols<<'x'<<reliability.gridRows
         <<" Coarse.MinGridCoverage="<<reliability.minBackgroundCoverage<<" initial_not_accuracy_validated=1"<<std::endl;
+    auto& s2=b2_.stage2;
+    s2.record=Flag(fs,"Stage2.Record",false);
+    s2.backgroundRetry=Flag(fs,"Stage2.BackgroundRetry.Enable",false);
+    s2.mapPointSupport=Flag(fs,"Stage2.CoarseMapSupport.Enable",false);
+    s2.depthRecovery=Flag(fs,"Stage2.DepthRecovery.Enable",false);
+    s2.referenceGuard=Flag(fs,"Stage2.ReferenceGuard.Enable",false);
+    s2.pairGuard=Flag(fs,"Stage2.PairGuard.Enable",false);
+    s2.retryRadius=Number(fs,"Stage2.BackgroundRetry.RadiusPixels",30);
+    s2.descriptorRatio=Number(fs,"Stage2.BackgroundRetry.DescriptorRatio",.70f);
+    s2.maxHamming=Integer(fs,"Stage2.BackgroundRetry.MaxHamming",50);
+    s2.minMapObservations=Integer(fs,"Stage2.MinMapObservations",3);
+    s2.recoveryAbsolute=Number(fs,"Stage2.DepthRecovery.AbsoluteMeters",.03f);
+    s2.recoveryRelative=Number(fs,"Stage2.DepthRecovery.Relative",.01f);
+    s2.maxReferenceMedian=Number(fs,"Stage2.ReferenceGuard.MaxMedianMeters",.05f);
+    s2.maxReferenceSigma=Number(fs,"Stage2.ReferenceGuard.MaxSigmaMeters",.05f);
+    s2.maxReferenceP95=Number(fs,"Stage2.ReferenceGuard.MaxP95Meters",.15f);
+    s2.referenceTailMeters=Number(fs,"Stage2.ReferenceGuard.TailMeters",.10f);
+    s2.maxReferenceTailFraction=Number(fs,"Stage2.ReferenceGuard.MaxTailFraction",.20f);
+    s2.minReferenceCoverage=Number(fs,"Stage2.ReferenceGuard.MinCoverage",.25f);
+    s2.maxPairGapSeconds=Number(fs,"Stage2.PairGuard.MaxGapSeconds",.10f);
+    ValidateStage2(s2);
+    if(s2.ChangesBehavior() && frontend_.mode!=DynamicFrontendMode::TWO_STAGE_ACTION)
+        throw std::runtime_error("Stage2 behavior switches require DynamicFrontend.Mode=3");
+    if(s2.Any() && (!reliability.enable || !frontend_.featureSemantics.enable ||
+                    !frontend_.useCoarsePoseForB2))
+        throw std::runtime_error("Stage2 requires B2.Reliability, B2, FeatureSemantic and coarse B2 pose mode");
+    if(s2.Any()) std::cout<<"[STAGE2 CONFIG] retry="<<s2.backgroundRetry
+        <<" map_support="<<s2.mapPointSupport<<" depth_recovery="<<s2.depthRecovery
+        <<" reference_guard="<<s2.referenceGuard<<" pair_guard="<<s2.pairGuard<<" record="<<s2.record
+        <<" thresholds_initial_not_calibrated=1"<<std::endl;
+    if(s2.Any()) std::cout<<"[STAGE2 THRESHOLDS] radius="<<s2.retryRadius<<" descriptor_ratio="<<s2.descriptorRatio
+        <<" max_hamming="<<s2.maxHamming<<" min_map_observations="<<s2.minMapObservations
+        <<" recovery_abs="<<s2.recoveryAbsolute<<" recovery_rel="<<s2.recoveryRelative
+        <<" ref_median="<<s2.maxReferenceMedian<<" ref_sigma="<<s2.maxReferenceSigma
+        <<" ref_p95="<<s2.maxReferenceP95<<" tail_m="<<s2.referenceTailMeters
+        <<" tail_fraction="<<s2.maxReferenceTailFraction<<" coverage="<<s2.minReferenceCoverage
+        <<" pair_max_dt="<<s2.maxPairGapSeconds<<std::endl;
     auto& policy = frontend_.featurePolicy;
     policy.enable = Flag(fs,"FeaturePolicy.Enable",false);
     policy.evidenceOnly = Flag(fs,"FeaturePolicy.EvidenceOnly",true);
@@ -425,6 +462,11 @@ DynamicDetector::DynamicDetector(const std::string& settingsPath) {
     b2_.yamlPath = settingsPath;
     b2_.yamlSha256 = FileSha256(settingsPath);
     ValidateB2(b2_);
+    if(s2.Any() && b2_.minBackgroundSamples<50)
+        throw std::runtime_error("Stage2 requires B2 global reference threshold >= 50");
+#ifndef STAGE1_DIAGNOSTICS
+    if(s2.record) throw std::runtime_error("Stage2.Record requires a STAGE1_DIAGNOSTICS=ON build");
+#endif
     if(b2_.reliability.enable && (!b2_.enable || !b2_.geometryEnable || !b2_.geometryDecisionEnable))
         throw std::runtime_error("B2.Reliability.Enable requires B2.Enable, Geometry.Enable and Decision.Enable");
     b3_.enable = Flag(fs,"B3.Enable",false);

@@ -61,6 +61,7 @@ include_directories(${ONNXRUNTIME_INCLUDE_DIR})
 add_library(${PROJECT_NAME} SHARED
 src/YOLOSeg.cpp
 src/B2MotionEvidence.cc
+src/Stage2BackgroundSupport.cc
 src/B3SemanticGeometryFusion.cc
 src/B4TemporalStateMachine.cc
 src/Deep/DynamicDetector.cc
@@ -133,6 +134,17 @@ include/SerializationUtils.h
 include/Config.h
 include/Settings.h)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ORB_SLAM3_GIT_COMMIT="${ORB_SLAM3_GIT_COMMIT}")
+option(POINT_POLICY_DIAGNOSTICS "Read-only main-ORB snapshots before policy filtering" OFF)
+if(POINT_POLICY_DIAGNOSTICS)
+    target_sources(${PROJECT_NAME} PRIVATE src/PointPolicyDiagnostics.cc)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE POINT_POLICY_DIAGNOSTICS)
+endif()
+
+option(STAGE1_DIAGNOSTICS "Read-only P classification and pose trial sidecars" OFF)
+if(STAGE1_DIAGNOSTICS)
+    target_sources(${PROJECT_NAME} PRIVATE src/Stage1Diagnostics.cc)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE STAGE1_DIAGNOSTICS)
+endif()
 
 # Reuse the proven dependencies. Their own CMake writes into source lib/.
 foreach(DEPENDENCY Thirdparty/g2o/lib/libg2o.so Thirdparty/DBoW2/lib/libDBoW2.so)
@@ -474,3 +486,19 @@ foreach(ISOLATED_TARGET ${ISOLATED_TARGETS})
         ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
         BUILD_RPATH "${CMAKE_BINARY_DIR}/lib;${ONNXRUNTIME_ROOT}/lib")
 endforeach()
+
+if(STAGE1_DIAGNOSTICS)
+    add_executable(stage1_diagnostics_test EXCLUDE_FROM_ALL tools/stage1_diagnostics_test.cc)
+    target_link_libraries(stage1_diagnostics_test ${PROJECT_NAME})
+    set_target_properties(stage1_diagnostics_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+        BUILD_RPATH "${CMAKE_BINARY_DIR}/lib;${ONNXRUNTIME_ROOT}/lib")
+endif()
+
+if(STAGE1_DIAGNOSTICS)
+    add_executable(stage2_background_support_test EXCLUDE_FROM_ALL tools/stage2_background_support_test.cc)
+    target_link_libraries(stage2_background_support_test ${PROJECT_NAME})
+    set_target_properties(stage2_background_support_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+        BUILD_RPATH "${CMAKE_BINARY_DIR}/lib;${ONNXRUNTIME_ROOT}/lib")
+endif()

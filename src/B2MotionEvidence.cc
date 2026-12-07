@@ -1,10 +1,12 @@
 #include "B2MotionEvidence.h"
 #include "ORBextractor.h"
 #include "DepthNeighborhood.h"
+#include "Stage2BackgroundSupport.h"
 
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <cerrno>
@@ -187,6 +189,8 @@ const char* FailureReasonName(B2GeometryFailureReason reason)
     case IDENTITY_HISTORY_MISMATCH: return "IDENTITY_HISTORY_MISMATCH";
     case NUMERIC_INVALID: return "NUMERIC_INVALID";
     case DUPLICATE_CANDIDATE_ID: return "DUPLICATE_CANDIDATE_ID";
+    case BACKGROUND_REFERENCE_UNSTABLE: return "BACKGROUND_REFERENCE_UNSTABLE";
+    case POSE_PAIR_GAP: return "POSE_PAIR_GAP";
     default: return "GEOMETRY_UNRELIABLE";
     }
 }
@@ -205,6 +209,9 @@ const char* MatchReason(const B2CandidateMatch& match)
 B2MotionEvidence::B2MotionEvidence(const B2Config& config)
     : mConfig(config)
 {
+    ValidateStage2(mConfig.stage2);
+    if(mConfig.stage2.Any() && (!mConfig.reliability.enable || mConfig.minBackgroundSamples<50))
+        throw std::runtime_error("Stage2 requires reliability and global background threshold >= 50");
     if (mConfig.geometryDecisionMethod=="depth_matched_auc") {
         mConfig.auc.enable=true;
         if (!mConfig.auc.Calibrated())
@@ -597,6 +604,18 @@ B2Result B2MotionEvidence::ProcessInput(const B2CandidateFrame* previous,
     // value copy of B2-owned cv::Mat/vector handles; no Frame or MapPoint
     // pointer is present in B2CandidateFrame.
     B2CandidateFrame working = current;
+    working.stage2=Stage2PairDiagnostics();
+    if(mConfig.stage2.Any()) {
+        auto& d=working.stage2; d.available=true;
+        d.currentReliable=currentPoseReliable && current.poseValid;
+        d.previousReliable=previous && previousSnapshot.poseValid;
+        d.previousFrame=previous ? previousSnapshot.frameId : -1;
+        d.previousTimestamp=previous ? previousSnapshot.timestamp : 0;
+        d.dt=previous ? current.timestamp-previousSnapshot.timestamp : 0;
+        d.consecutive=previous && current.frameId==previousSnapshot.frameId+1;
+        d.pairReason=Stage2PairReason(d.currentReliable,d.previousReliable,d.consecutive,d.dt,mConfig.stage2);
+        if(mConfig.stage2.pairGuard && d.pairReason!="RELIABLE_PAIR") mbPosePairReliable=false;
+    }
     working.backgroundResiduals.clear();
     working.poseValid = current.poseValid && currentPoseReliable;
     // IDs are assigned once immediately after YOLO inference by
@@ -681,8 +700,15 @@ B2Result B2MotionEvidence::ProcessInput(const B2CandidateFrame* previous,
             person.aucFailureReason=person.geometryFailureReason;
         }
     }
+    if(mConfig.stage2.pairGuard && working.stage2.currentReliable && working.stage2.previousReliable &&
+       working.stage2.pairReason!="RELIABLE_PAIR")
+        for(auto& p:working.persons) {
+            p.geometryDecision=p.legacyDecision=p.aucDecision=GEOM_UNRELIABLE;
+            p.geometryFailureReason=p.aucFailureReason=POSE_PAIR_GAP;p.evidenceSufficient=false;
+        }
     B2Result result;
     result.frameId = working.frameId;
+    result.stage2=working.stage2;
     result.processed = true;
     result.persons = working.persons;
     const double processingMs = std::chrono::duration<double, std::milli>(
@@ -919,8 +945,17 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
     // lie outside both frames' raw person masks. MapPoint IDs provide the
     // established background correspondence; they are never changed here.
     std::unordered_map<unsigned long, const B2BackgroundObservation*> previousByMapPoint;
+    std::unordered_set<unsigned long> ambiguousPrevious;
+    if(mConfig.stage2.Any()) {
+        for (const B2BackgroundObservation& observation : mPreviousFrame.backgroundObservations)
+            if(previousByMapPoint.count(observation.mapPointId)) ambiguousPrevious.insert(observation.mapPointId);
+            else previousByMapPoint[observation.mapPointId]=&observation;
+        previousByMapPoint.clear();
+    }
+    if(mConfig.stage2.Any()) current.stage2.duplicatePrevious=ambiguousPrevious.size();
     for (const B2BackgroundObservation& observation : mPreviousFrame.backgroundObservations)
-        if (IsOutsideAllPersonMasks(mPreviousFrame,
+        if ((!mConfig.stage2.referenceGuard || !ambiguousPrevious.count(observation.mapPointId)) &&
+            IsOutsideAllPersonMasks(mPreviousFrame,
                                     mConfig.reliability.enable && observation.hasMaskPixel ? observation.maskPixel : observation.pixel,
                                     mConfig.backgroundExclusionDilateRadius))
             previousByMapPoint[observation.mapPointId] = &observation;
@@ -930,13 +965,21 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
     std::vector<DepthResidual> aucBackground;
     std::unordered_set<unsigned long> backgroundUsed;
     std::unordered_map<int, std::vector<float> > residualsByBin;
+    std::unordered_set<unsigned long> ambiguousCurrent;
+    if(mConfig.stage2.referenceGuard) {
+        std::unordered_set<unsigned long> census;
+        for(const auto& o:current.backgroundObservations)
+            if(!census.insert(o.mapPointId).second) ambiguousCurrent.insert(o.mapPointId);
+    }
     if (mbCameraCalibrated && mbPosePairReliable)
     {
         const Sophus::SE3f& currentFromPrevious = mCurrentFromPrevious;
         for (const B2BackgroundObservation& currentObservation : current.backgroundObservations)
         {
             const bool firstBackground = backgroundUsed.insert(currentObservation.mapPointId).second;
+            if(!firstBackground && mConfig.stage2.Any()) ++current.stage2.duplicateCurrent;
             if(mConfig.reliability.enable && !firstBackground) continue;
+            if(mConfig.stage2.referenceGuard && ambiguousCurrent.count(currentObservation.mapPointId)) continue;
             const auto previousIt = previousByMapPoint.find(currentObservation.mapPointId);
             if (previousIt == previousByMapPoint.end() ||
                 !IsOutsideAllPersonMasks(current,
@@ -955,6 +998,23 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
             if (!std::isfinite(residual))
                 continue;
             allBackgroundResiduals.push_back(residual);
+            if(mConfig.stage2.Any()) {
+                Stage2ReferenceObservation sample;
+                sample.mapPointId=currentObservation.mapPointId;
+                sample.previousPixel=previousObservation.pixel; sample.currentPixel=currentObservation.pixel;
+                sample.previousDepth=previousObservation.depthMeters; sample.currentDepth=currentObservation.depthMeters;
+                const Eigen::Vector3f delta=currentPoint-predicted;
+                sample.residual=cv::Vec3f(delta.x(),delta.y(),delta.z()); sample.norm=residual;
+                const auto pixel=currentObservation.hasMaskPixel ? currentObservation.maskPixel : currentObservation.pixel;
+                if(current.imageSize.width>0 && current.imageSize.height>0 && pixel.x>=0 && pixel.y>=0 &&
+                   pixel.x<current.imageSize.width && pixel.y<current.imageSize.height) {
+                    const int col=std::min(mConfig.reliability.gridCols-1,int(pixel.x*mConfig.reliability.gridCols/current.imageSize.width));
+                    const int row=std::min(mConfig.reliability.gridRows-1,int(pixel.y*mConfig.reliability.gridRows/current.imageSize.height));
+                    sample.cell=row*mConfig.reliability.gridCols+col;
+                }
+                sample.depthBin=int(std::floor(sample.currentDepth/mConfig.depthBinMeters));
+                current.stage2.observations.push_back(sample);
+            }
             if (mConfig.auc.enable && firstBackground) {
                 current.backgroundResiduals.push_back({currentObservation.mapPointId,currentObservation.depthMeters,residual});
                 aucBackground.push_back({currentObservation.depthMeters,residual});
@@ -966,7 +1026,32 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
 
     const BackgroundStatistics fallback = MakeBackgroundStatistics(
         allBackgroundResiduals, mConfig.sigmaFloorMeters);
-    const bool backgroundReferenceValid = fallback.count >= mConfig.minBackgroundSamples && fallback.valid;
+    bool backgroundReferenceValid = fallback.count >= mConfig.minBackgroundSamples && fallback.valid;
+    if(mConfig.stage2.Any()) {
+        auto& d=current.stage2;
+        d.referenceCount=fallback.count; d.median=fallback.median; d.sigma=fallback.sigma;
+        std::set<int> cells,bins; int tail=0;
+        for(const auto& sample:d.observations) {
+            if(sample.cell>=0) cells.insert(sample.cell);
+            bins.insert(sample.depthBin); if(sample.norm>mConfig.stage2.referenceTailMeters) ++tail;
+        }
+        d.referenceCells=cells.size(); d.referenceBins=bins.size();
+        d.coverage=float(cells.size())/(mConfig.reliability.gridCols*mConfig.reliability.gridRows);
+        if(!allBackgroundResiduals.empty()) {
+            auto sorted=allBackgroundResiduals;std::sort(sorted.begin(),sorted.end());
+            d.p95=sorted[std::min(sorted.size()-1,size_t(std::ceil(.95*sorted.size())-1))];
+            d.tailFraction=float(tail)/sorted.size();
+        }
+        const bool stable=fallback.valid && d.median<=mConfig.stage2.maxReferenceMedian &&
+            d.sigma<=mConfig.stage2.maxReferenceSigma && d.p95<=mConfig.stage2.maxReferenceP95 &&
+            d.tailFraction<=mConfig.stage2.maxReferenceTailFraction &&
+            d.coverage>=mConfig.stage2.minReferenceCoverage;
+        d.referenceReason=!mbPosePairReliable ? "PAIR_UNRELIABLE" :
+            d.referenceCount<mConfig.minBackgroundSamples ? "INSUFFICIENT_COUNT" :
+            !stable ? "RESIDUAL_OR_COVERAGE_UNSTABLE" : "STABLE";
+        if(mConfig.stage2.referenceGuard) backgroundReferenceValid=backgroundReferenceValid && stable;
+        d.referenceAccepted=backgroundReferenceValid;
+    }
     std::unordered_map<int, BackgroundStatistics> binStatistics;
     for (const auto& entry : residualsByBin)
     {
@@ -1141,6 +1226,13 @@ void B2MotionEvidence::ComputeInstanceDecisions(B2CandidateFrame& current) const
                 person.geometryDecision = person.aucDecision;
                 person.geometryFailureReason = person.aucFailureReason;
             }
+        }
+        if(mConfig.stage2.referenceGuard && !current.stage2.referenceAccepted && person.evidenceSufficient) {
+            const auto reason=current.stage2.referenceCount<mConfig.minBackgroundSamples ?
+                INSUFFICIENT_BACKGROUND_REFERENCE : BACKGROUND_REFERENCE_UNSTABLE;
+            person.geometryDecision=person.legacyDecision=person.aucDecision=GEOM_UNRELIABLE;
+            person.geometryFailureReason=person.aucFailureReason=reason;
+            person.evidenceSufficient=false;
         }
         if (mConfig.debugEnable && mConfig.printFrameSummary)
             std::cout << "[B2 SUMMARY] frame=" << current.frameId

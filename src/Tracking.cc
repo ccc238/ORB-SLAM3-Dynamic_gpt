@@ -23,6 +23,13 @@
 #include "FeaturePolicyEvaluator.h"
 #include "CoarseFeatureFilter.h"
 #include "MapAdmission.h"
+#include "Stage2BackgroundSupport.h"
+#ifdef STAGE1_DIAGNOSTICS
+#include "Stage1Diagnostics.h"
+#endif
+#ifdef POINT_POLICY_DIAGNOSTICS
+#include "PointPolicyDiagnostics.h"
+#endif
 
 #include "ORBmatcher.h"
 #include "FrameDrawer.h"
@@ -1761,6 +1768,8 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
     if (mpB4StateMachine && mB4Config.evidenceExpiryEnable)
         mpB4StateMachine->ValidateTimestamp(timestamp);
     mDiagnosticStages=FrontendStageMetrics();
+    mStage2Support=Stage2SupportStats();
+    mStage2MetricDepth.release();
     mIdentityOptimizerUses.clear();
     mbCollectStageDiagnostics=mpDynamicDetector->Frontend().CollectDiagnostics();
     mbRGBDEvidenceReady = false;
@@ -1818,6 +1827,10 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
 
     if((fabs(mDepthMapFactor-1.0f)>1e-5) || imDepth.type()!=CV_32F)
         imDepth.convertTo(imDepth,CV_32F,mDepthMapFactor);
+    if(mB2Config.stage2.depthRecovery) mStage2MetricDepth=imDepth.clone();
+#ifdef POINT_POLICY_DIAGNOSTICS
+    PointPolicyDiagnosticDepth(Frame::nNextId,timestamp,imDepth);
+#endif
 
     if(mpInstanceTrackManager) {
         auto& instances=mpDynamicDetector->MutableLastRGBDInstances();
@@ -1936,6 +1949,11 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
         for(auto& result:mCurrentB4Results)
             result.appliedPolicy=result.isLost ? "NONE_NO_CURRENT_INSTANCE" :
                 mbFinePolicyApplied ? "FINE_"+result.recommendedPolicy : "NONE_FINE_NOT_RUN";
+#ifdef STAGE1_DIAGNOSTICS
+    Stage1Frame(mCurrentFrame,qualityInputFrameId,timestamp,mpInstanceTrackManager->SequenceId(),
+        static_cast<long>(mpAtlas->GetCurrentMap()->GetId()),incomingState,mState,
+        mCoarsePoseQuality.just_relocalized,mbFineOptimizationExecuted,mbFineTrackingFailed,mKeyFrameDecision,mB2Config.stage2.ChangesBehavior());
+#endif
     UpdateDynamicLogs();
     EmitFrontendDiagnostics();
 
@@ -1960,6 +1978,16 @@ void Tracking::ApplyFineFeaturePolicy(const char* phase)
     if(!mbRGBDEvidenceReady || !mpDynamicDetector->Frontend().finePolicyEnable) return;
     if(!mbRGBDEvidenceProcessed)
         throw std::runtime_error("Fine feature policy requires current-frame B2/B3/B4 completion");
+#ifdef POINT_POLICY_DIAGNOSTICS
+    CapturePointPolicy(mCurrentFrame,phase,"fine",mpInstanceTrackManager->SequenceId(),
+        static_cast<long>(mpAtlas->GetCurrentMap()->GetId()),mCoarsePoseQuality.reliable,
+        mCoarsePoseQuality.reason,mB2Config,mpDynamicDetector->LastRGBDInstances());
+#endif
+#ifdef STAGE1_DIAGNOSTICS
+    if(std::strcmp(phase,"pre_pose_optimization")==0)
+        Stage1Features(mCurrentFrame,"pre_policy",mpInstanceTrackManager->SequenceId(),
+            static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
     mLastFinePolicyReport=ApplyCurrentFineFeaturePolicy(mCurrentFrame);
     mbFinePolicyApplied=true;
     ReportFineFeaturePolicy(phase,-1,false,
@@ -1968,6 +1996,11 @@ void Tracking::ApplyFineFeaturePolicy(const char* phase)
 
 void Tracking::ReportFineFeaturePolicy(const char* phase,int inliers,bool failed,int requiredSupport)
 {
+#ifdef STAGE1_DIAGNOSTICS
+    if(std::strcmp(phase,"result")==0 && mbFineOptimizationExecuted)
+        Stage1Features(mCurrentFrame,"optimizer_result",mpInstanceTrackManager->SequenceId(),
+            static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
     const auto& r=mLastFinePolicyReport;
     if(mbCollectStageDiagnostics) {
         if(std::strcmp(phase,"pre_pose_optimization")==0) {
@@ -2018,6 +2051,11 @@ void Tracking::OptimizeNormalInitialPose(int& matches, const char* branch)
     }
     const auto& config = mpDynamicDetector->Frontend();
     CoarseFilterReport report;
+#ifdef POINT_POLICY_DIAGNOSTICS
+    CapturePointPolicy(mCurrentFrame,"pre_coarse",branch,mpInstanceTrackManager->SequenceId(),
+        static_cast<long>(mpAtlas->GetCurrentMap()->GetId()),false,"PRE_COARSE_NOT_VALIDATED",
+        mB2Config,mpDynamicDetector->LastRGBDInstances());
+#endif
     std::string skip = "NA";
     if (!mCoarsePoseContext.initialized) skip = "NOT_INITIALIZED";
     else if (mCoarsePoseContext.new_map) skip = "NEW_MAP";
@@ -2093,6 +2131,7 @@ int Tracking::OptimizeInitialPoseWithDiagnostics()
     const bool active = mbRGBDEvidenceReady && mpDynamicDetector->Frontend().useCoarsePoseForB2;
     if (!active) return Optimizer::PoseOptimization(&mCurrentFrame);
     mCoarsePoseQuality = CoarsePoseQuality();
+    mStage2Support.sensorMatches=mStage2Support.mapOnlyMatches=0;
     for (const auto* point : mCurrentFrame.mvpMapPoints)
         if (point) ++mCoarsePoseQuality.match_count;
     if(mB2Config.reliability.enable) {
@@ -2105,12 +2144,23 @@ int Tracking::OptimizeInitialPoseWithDiagnostics()
             if(!std::isfinite(pixel.x) || !std::isfinite(pixel.y)) continue;
             const int x=cvRound(pixel.x),y=cvRound(pixel.y);
             const float depth=mCurrentFrame.mvDepth[i];
-            if(x<0 || y<0 || x>=excluded.cols || y>=excluded.rows || excluded.at<uchar>(y,x) ||
-               !std::isfinite(depth) || depth<mB2Config.minDepthMeters || depth>mB2Config.maxDepthMeters) continue;
+            if(x<0 || y<0 || x>=excluded.cols || y>=excluded.rows || excluded.at<uchar>(y,x)) continue;
+            const bool sensor=std::isfinite(depth) && depth>=mB2Config.minDepthMeters && depth<=mB2Config.maxDepthMeters;
+            if(mB2Config.stage2.mapPointSupport ?
+                !Stage2MapSupport(sensor,point->Observations(),false,mB2Config.stage2) : !sensor) continue;
+            if(sensor) ++mStage2Support.sensorMatches; else ++mStage2Support.mapOnlyMatches;
             ++mCoarsePoseQuality.background_matches;
         }
     }
+#ifdef STAGE1_DIAGNOSTICS
+    if(mB2Config.stage2.record) Stage2CoarseSnapshot(mCurrentFrame,true,mpInstanceTrackManager->SequenceId(),
+        static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
     const int inliers = Optimizer::PoseOptimization(&mCurrentFrame); // Same single original call.
+#ifdef STAGE1_DIAGNOSTICS
+    if(mB2Config.stage2.record) Stage2CoarseSnapshot(mCurrentFrame,false,mpInstanceTrackManager->SequenceId(),
+        static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
     mCoarsePoseQuality.inlier_count = inliers;
     std::vector<float> errors;
     if (mCurrentFrame.HasPose())
@@ -2137,6 +2187,7 @@ int Tracking::OptimizeInitialPoseWithDiagnostics()
 
 void Tracking::FinalizeCoarsePoseQuality(bool initialSuccess)
 {
+    mStage2Support.sensorSamples=mStage2Support.mapOnlySamples=0;
     const auto reliabilityStart=std::chrono::steady_clock::now();
     const auto& config = mpDynamicDetector->Frontend();
     auto& context = mCoarsePoseContext;
@@ -2161,9 +2212,11 @@ void Tracking::FinalizeCoarsePoseQuality(bool initialSuccess)
             ++context.background_inliers;
         if(reliability.enable) {
             auto* point=mCurrentFrame.mvpMapPoints[i];
-            if(!point || point->isBad() || point->Observations()<1 || i>=int(mCurrentFrame.mvDepth.size()) ||
-               !std::isfinite(mCurrentFrame.mvDepth[i]) || mCurrentFrame.mvDepth[i]<mB2Config.minDepthMeters ||
-               mCurrentFrame.mvDepth[i]>mB2Config.maxDepthMeters) continue;
+            if(!point || point->isBad() || point->Observations()<1 || i>=int(mCurrentFrame.mvDepth.size())) continue;
+            const float depth=mCurrentFrame.mvDepth[i];
+            const bool sensor=std::isfinite(depth) && depth>=mB2Config.minDepthMeters && depth<=mB2Config.maxDepthMeters;
+            if(mB2Config.stage2.mapPointSupport ?
+                !Stage2MapSupport(sensor,point->Observations(),false,mB2Config.stage2) : !sensor) continue;
             if(mCurrentFrame.mvbOutlier[i]) continue;
             if(!context.finite_pose || i>=int(mCurrentFrame.mvKeysUn.size())) {++backgroundInvalid;continue;}
             const Eigen::Vector3f p=mCurrentFrame.GetPose()*point->GetWorldPos();
@@ -2173,6 +2226,7 @@ void Tracking::FinalizeCoarsePoseQuality(bool initialSuccess)
             const float error=(projected-Eigen::Vector2f(measured.x,measured.y)).norm();
             if(!std::isfinite(error)) {++backgroundInvalid;continue;}
             backgroundSamples.push_back({pixel,error});
+            if(sensor) ++mStage2Support.sensorSamples; else ++mStage2Support.mapOnlySamples;
         }
     }
     mCoarsePoseQuality=EvaluateCoarsePoseQuality(mCoarsePoseQuality,context,
@@ -2266,10 +2320,28 @@ void Tracking::RunRGBDGeometryEvidence(bool poseReliable, const char* poseSource
             std::min(mCurrentFrame.mvbOutlier.size(),
                      std::min(mCurrentFrame.mvDepth.size(), mCurrentFrame.mvKeysUn.size())));
         b2Frame.backgroundObservations.reserve(featureCount);
+        const cv::Mat stage2Excluded=mB2Config.stage2.depthRecovery ? BackgroundExclusionMask(mImGray.size(),
+            mpDynamicDetector->LastRGBDInstances(),mB2Config.backgroundExclusionDilateRadius) : cv::Mat();
         for (size_t i = 0; i < featureCount; ++i)
         {
             MapPoint* mapPoint = mCurrentFrame.mvpMapPoints[i];
-            const float depth = mCurrentFrame.mvDepth[i];
+            float depth = mCurrentFrame.mvDepth[i];
+            if(mB2Config.stage2.Any() && mapPoint && !mCurrentFrame.mvbOutlier[i] && depth==-1.f &&
+               mCurrentFrame.mbSemanticAnnotated && mCurrentFrame.SemanticMetadataAligned() &&
+               mCurrentFrame.mvSemanticRegion[i]==SemanticRegion::BACKGROUND) {
+                ++mStage2Support.sentinelInliers;
+                if(mB2Config.stage2.depthRecovery && b2Frame.poseValid && !mapPoint->isBad() &&
+                   mapPoint->Observations()>=mB2Config.stage2.minMapObservations) {
+                    const auto pc=b2Frame.Tcw*mapPoint->GetWorldPos();
+                    const auto u=mCurrentFrame.mvKeysUn[i].pt;
+                    const float error=pc.allFinite() && pc.z()>0 ?
+                        std::hypot(mCurrentFrame.fx*pc.x()/pc.z()+mCurrentFrame.cx-u.x,
+                            mCurrentFrame.fy*pc.y()/pc.z()+mCurrentFrame.cy-u.y) : -1;
+                    if(error>=0) depth=RecoverStage2BackgroundDepth(mStage2MetricDepth,stage2Excluded,
+                        mCurrentFrame.mvKeys[i].pt,pc.z(),error,mB2Config.minDepthMeters,mB2Config.maxDepthMeters,
+                        mB2Config.reliability,mB2Config.stage2,mStage2Support);
+                }
+            }
             if (!mapPoint || mCurrentFrame.mvbOutlier[i] || !std::isfinite(depth) ||
                 depth < mB2Config.minDepthMeters || depth > mB2Config.maxDepthMeters)
                 continue;
@@ -2400,6 +2472,13 @@ void Tracking::RunRGBDGeometryEvidence(bool poseReliable, const char* poseSource
         DiagnosticTimer timer(mbCollectStageDiagnostics && mpB4StateMachine ? &mDiagnosticStages.b4Ms : nullptr);
         RunB4TemporalStateMachine(timestamp);
     }
+#ifdef STAGE1_DIAGNOSTICS
+    Stage2Diagnostics(mpInstanceTrackManager->SequenceId(),static_cast<long>(mpAtlas->GetCurrentMap()->GetId()),
+        b2Frame.frameId,timestamp,mStage2Support,hasB2Result ? b2Result.stage2 : Stage2PairDiagnostics(),mB2Config.stage2);
+    Stage1Evidence(mpInstanceTrackManager->SequenceId(),static_cast<long>(mpAtlas->GetCurrentMap()->GetId()),
+        b2Frame.frameId,timestamp,mCurrentB4Results,hasB2Result ? &b2Result : nullptr,
+        mCoarsePoseQuality,mB2Config,mB4Config);
+#endif
     if (verifyEvidence && (mCurrentFrame.mvpMapPoints != mapPointsBeforeEvidence ||
         mCurrentFrame.mvbOutlier != outliersBeforeEvidence ||
         mCurrentFrame.N != featureCountBeforeEvidence ||
@@ -4170,6 +4249,21 @@ bool Tracking::TrackWithMotionModel()
 
     }
 
+    if(mbRGBDEvidenceReady && mB2Config.stage2.backgroundRetry && mState==OK &&
+       !mCoarsePoseContext.new_map && !mCoarsePoseContext.just_recovered &&
+       !mCoarsePoseContext.relocalizing && !(mbOnlyTracking && mbVO)) {
+        const auto excluded=BackgroundExclusionMask(mImGray.size(),
+            mpDynamicDetector->LastRGBDInstances(),mB2Config.backgroundExclusionDilateRadius);
+#ifdef STAGE1_DIAGNOSTICS
+        if(mB2Config.stage2.record) Stage1Features(mCurrentFrame,"pre_background_retry",
+            mpInstanceTrackManager->SequenceId(),static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
+        nmatches+=RetryStage2Background(mCurrentFrame,mLastFrame,excluded,mB2Config.stage2,mStage2Support);
+#ifdef STAGE1_DIAGNOSTICS
+        if(mB2Config.stage2.record) Stage1Features(mCurrentFrame,"post_background_retry",
+            mpInstanceTrackManager->SequenceId(),static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
+    }
     if(nmatches<20)
     {
         Verbose::PrintMess("Not enough matches!!", Verbose::VERBOSITY_NORMAL);
@@ -4262,6 +4356,11 @@ bool Tracking::TrackLocalMap()
         }
 
     if(finePolicy) VerifyFineOptimizerInputs(mCurrentFrame);
+#ifdef STAGE1_DIAGNOSTICS
+    if(finePolicy)
+        Stage1Features(mCurrentFrame,"optimizer_input",mpInstanceTrackManager->SequenceId(),
+            static_cast<long>(mpAtlas->GetCurrentMap()->GetId()));
+#endif
     RecordIdentityOptimizerInputs(true);
     const bool staticQuality=finePolicy && mSensor==System::RGBD &&
         mpDynamicDetector->StaticQuality().enable;

@@ -189,6 +189,8 @@ public:
     long mStaticQualityCoarseFrame=-1;
     std::ofstream mStaticQualityCsv;
     long mStaticQualityLoggedFrame=-1;
+    Stage2SupportStats mStage2Support;
+    cv::Mat mStage2MetricDepth;
     CoarsePoseContext mCoarsePoseContext;
     bool mbCoarseRecoveryPending = false;
     long mLastCoarseMapId = -1;

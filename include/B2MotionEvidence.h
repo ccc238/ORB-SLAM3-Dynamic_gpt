@@ -9,6 +9,7 @@
 #define ORB_SLAM3_B2_MOTION_EVIDENCE_H
 
 #include "Deep/DynamicDetector.h"
+#include "Stage2Types.h"
 
 #include <opencv2/core/core.hpp>
 #include <opencv2/features2d/features2d.hpp>
@@ -63,7 +64,9 @@ enum B2GeometryFailureReason {
     IDENTITY_ASSOCIATION_UNTRUSTED = 9,
     IDENTITY_HISTORY_MISMATCH = 10,
     NUMERIC_INVALID = 11,
-    DUPLICATE_CANDIDATE_ID = 12
+    DUPLICATE_CANDIDATE_ID = 12,
+    BACKGROUND_REFERENCE_UNSTABLE = 13,
+    POSE_PAIR_GAP = 14
 };
 
 struct B2CandidateFeature {
@@ -182,6 +185,7 @@ struct B2CandidateFrame {
     std::vector<BackgroundResidual> backgroundResiduals;
 
     std::vector<B2PersonInstance> persons;
+    Stage2PairDiagnostics stage2;
 };
 
 // Immutable result exported by the evidence-only path.  It contains copied
@@ -191,6 +195,7 @@ struct B2Result {
     bool processed = false;
     double processingMs = 0.0;
     std::vector<B2PersonInstance> persons;
+    Stage2PairDiagnostics stage2;
 };
 
 // Keeps B2's temporal state separate from Tracking::mLastFrame.  The latter

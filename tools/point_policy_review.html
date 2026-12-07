@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>主特征点局部运动标注</title>
+<style>body{font:16px system-ui;margin:24px;background:#f5f6f8;color:#17212b}button,select{font:inherit;padding:7px;margin:4px}main{display:flex;gap:20px;flex-wrap:wrap}canvas{background:#111;width:640px;max-width:100%;cursor:crosshair}img{width:480px;max-width:100%}.bar{position:sticky;top:0;background:#f5f6f8;padding:8px 0}#status{padding:8px}p{max-width:1100px;line-height:1.6}</style>
+<h1>主特征点局部运动标注</h1>
+<p>先看右侧动画，再圈出左侧黄色目标框内可确认静止或运动的部位。白点均为实际主 ORB 点。单张画面不能证明运动；不确定处请标“无法确认”或留空。不同类别区域重叠的点会记为无法确认。标签仅作用于当前帧。</p>
+<div class="bar"><button id="prev">上一帧</button><select id="task"></select><button id="next">下一帧</button>
+<select id="label"><option value="STATIC">静止区域</option><option value="MOVING">运动区域</option><option value="UNKNOWN">无法确认</option></select>
+<button id="finish">完成区域</button><button id="undo">撤销区域</button><button id="cancel">取消当前绘制</button><button id="export">导出标注</button></div>
+<div id="status"></div><main><div><canvas id="canvas" width="640" height="480"></canvas><p id="info"></p></div><div><img id="gif"><p>完整时间上下文；黄色框标识本段目标。</p></div></main>
+<p><label><input type="checkbox" id="confirm">我已确认动画与当前黄色框是同一目标，且上下文足以进行本帧区域标注。</label></p>
+<script>
+const packet=/*PACKET_DATA*/null;
+const selector=document.querySelector('#task'),canvas=document.querySelector('#canvas'),ctx=canvas.getContext('2d');
+const storageKey='point-policy-review-'+(packet.packet_id||packet.run_identity.capture_snapshots_sha256);
+let annotations={},confirmed={};try{const saved=JSON.parse(localStorage.getItem(storageKey)||'{}');annotations=saved.regions||{};confirmed=saved.confirmed||{}}catch(e){}
+let draft=[],image=new Image(),active=0;
+const colors={STATIC:'#25dc87',MOVING:'#ff5667',UNKNOWN:'#aaaaff'};
+packet.tasks.forEach((t,i)=>{const option=document.createElement('option');option.value=i;option.textContent=t.sample_id+' / 帧 '+t.frame_id;selector.append(option)});
+function save(){try{localStorage.setItem(storageKey,JSON.stringify({regions:annotations,confirmed}))}catch(e){document.querySelector('#status').textContent='浏览器草稿保存不可用，请及时导出标注。'}}
+function render(){const t=packet.tasks[active];ctx.clearRect(0,0,640,480);if(image.complete)ctx.drawImage(image,0,0);ctx.strokeStyle='#ffe02b';ctx.lineWidth=2;ctx.strokeRect(...t.bbox);
+ for(const p of t.points){ctx.beginPath();ctx.arc(p.x,p.y,2.5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#222';ctx.lineWidth=.7;ctx.stroke()}
+ for(const region of annotations[t.task_id]||[]){ctx.beginPath();region.vertices.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.strokeStyle=colors[region.label];ctx.lineWidth=2;ctx.fillStyle=colors[region.label]+'35';ctx.fill();ctx.stroke()}
+ if(draft.length){ctx.beginPath();draft.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.strokeStyle=colors[document.querySelector('#label').value];ctx.lineWidth=2;ctx.stroke();for(const p of draft){ctx.fillStyle='#ffeb3b';ctx.fillRect(p[0]-2,p[1]-2,4,4)}}
+ document.querySelector('#info').textContent=`时间戳 ${t.timestamp}；${t.points.length} 个主特征；已画 ${(annotations[t.task_id]||[]).length} 个区域。点击顶点，双击或按“完成区域”闭合。`;
+ document.querySelector('#status').textContent=`第 ${active+1}/${packet.tasks.length} 帧；已标 ${Object.values(annotations).filter(v=>v.length).length} 帧。未标区域不会自动当作静止。`;
+}
+function load(index){active=Math.max(0,Math.min(packet.tasks.length-1,index));selector.value=active;draft=[];const t=packet.tasks[active];document.querySelector('#confirm').checked=confirmed[t.task_id]===true;image=new Image();image.onload=render;image.src=t.rgb;document.querySelector('#gif').src=t.sample_id+'.gif';render()}
+function finish(){if(draft.length<3)return;const id=packet.tasks[active].task_id;if(!confirmed[id]){alert('请先确认当前目标与动画上下文。无法确认时可以跳过本帧。');return}(annotations[id]??=[]).push({label:document.querySelector('#label').value,vertices:draft.map(p=>p.slice())});draft=[];save();render()}
+document.querySelector('#confirm').onchange=e=>{confirmed[packet.tasks[active].task_id]=e.target.checked;save()};
+canvas.onclick=e=>{if(e.detail>1)return;const rect=canvas.getBoundingClientRect();draft.push([Math.max(0,Math.min(639,(e.clientX-rect.left)*640/rect.width)),Math.max(0,Math.min(479,(e.clientY-rect.top)*480/rect.height))]);render()};canvas.ondblclick=e=>{e.preventDefault();finish()};
+selector.onchange=()=>load(+selector.value);document.querySelector('#prev').onclick=()=>load(active-1);document.querySelector('#next').onclick=()=>load(active+1);document.querySelector('#finish').onclick=finish;
+document.querySelector('#cancel').onclick=()=>{draft=[];render()};document.querySelector('#undo').onclick=()=>{(annotations[packet.tasks[active].task_id]||[]).pop();save();render()};
+function inside(x,y,vertices){let yes=false;for(let i=0,j=vertices.length-1;i<vertices.length;j=i++){const [a,b]=vertices[i],[c,d]=vertices[j];if(((b>y)!=(d>y))&&(x<(c-a)*(y-b)/(d-b)+a))yes=!yes}return yes}
+document.querySelector('#export').onclick=()=>{finish();const labelled=[],regionsExport={};for(const t of packet.tasks){if(!confirmed[t.task_id])continue;const regions=annotations[t.task_id]||[];regionsExport[t.task_id]=regions;for(const p of t.points){const labels=[...new Set(regions.filter(r=>inside(p.x,p.y,r.vertices)).map(r=>r.label))];if(labels.length)labelled.push({task_id:t.task_id,sequence:t.sequence,frame_id:t.frame_id,timestamp:t.timestamp,instance_id:t.instance_id,feature_index:p.feature_index,x:p.x,y:p.y,label:labels.length===1?labels[0]:'UNKNOWN',conflict:labels.length>1})}}const result={version:1,annotation_source:'HUMAN_REGION_ANNOTATION',run_identity:packet.run_identity,exported_at:new Date().toISOString(),target_confirmed:confirmed,regions:regionsExport,point_labels:labelled};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));a.download=packet.export_filename||'point_region_labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+load(0);
+</script></html>
